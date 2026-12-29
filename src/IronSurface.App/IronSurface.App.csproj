@@ -16,6 +16,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <AssemblyTitle>IronSurface</AssemblyTitle>
+    <Product>IronSurface</Product>
+    <ApplicationIcon>Assets\IronSurface.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\IronSurface.ico" />
+    <Resource Include="Assets\IronSurface.png" />
+  </ItemGroup>
 
 </Project>
