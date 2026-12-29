@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -18,6 +20,8 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
     private Dictionary<GeometryModel3D, DataPoint3D> _hitMap = new();
+    private readonly HashSet<string> _collapsedGroups = new(StringComparer.OrdinalIgnoreCase);
+    private bool _syncingExpanders;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -28,8 +32,6 @@ public partial class MainWindow : Window
         _vm.SceneUpdated += OnSceneUpdated;
         _vm.CameraPresetRequested += OnCameraPresetRequested;
         _vm.ExportPngRequested += OnExportPngRequested;
-        _vm.StatusNotification += (title, msg) =>
-            MessageBox.Show(this, msg, title, MessageBoxButton.OK, MessageBoxImage.Information);
 
         // Apply clean initial Z-up isometric view
         Loaded += (_, _) =>
@@ -37,6 +39,113 @@ public partial class MainWindow : Window
             ApplyCameraPreset(CameraPreset.Isometric, animate: false);
             _vm.ScheduleSurfaceRebuild();
         };
+
+        PreviewKeyDown += OnWindowPreviewKeyDown;
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            switch (e.Key)
+            {
+                case Key.N:
+                    OnAddExerciseClick(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    break;
+                case Key.L:
+                    OnLogSetClick(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    break;
+                case Key.I:
+                    OnImportCsvClick(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    break;
+                case Key.E:
+                    OnExportCsvClick(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    break;
+            }
+        }
+        else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S)
+        {
+            OnExportPngRequested();
+            e.Handled = true;
+        }
+    }
+
+    private void OnOpenDataFolderClick(object sender, RoutedEventArgs e)
+    {
+        string? dir = Path.GetDirectoryName(IronSurface.Data.GymDatabase.GetDefaultDatabasePath());
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+        }
+    }
+
+    private void OnViewMenuOpened(object sender, RoutedEventArgs e)
+    {
+        ToggleRightPanelMenuItem.IsChecked = RightPanelBorder.Visibility == Visibility.Visible;
+    }
+
+    private void OnLogSetClick(object sender, RoutedEventArgs e)
+    {
+        var exercises = _vm.GetAllExercisesOrdered();
+        if (exercises.Count == 0)
+        {
+            MessageBox.Show(this, "Create an exercise first (File → New Exercise).", "No Exercises", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var dlg = new LogSetDialog(
+            exercises,
+            _vm.SelectedExercise?.Id,
+            _vm.SelectedUnit,
+            _vm.GetLastSetForExercise)
+        { Owner = this };
+
+        if (dlg.ShowDialog() == true)
+        {
+            _vm.AddSets(dlg.SelectedExerciseId, dlg.PerformedAt, dlg.WeightValue, dlg.Reps, dlg.SetCount, dlg.Notes);
+        }
+    }
+
+    private void OnExerciseListKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Delete && _vm.HasSelectedExercises)
+        {
+            OnDeleteExerciseClick(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+    }
+
+    private void OnToggleRightPanelClick(object sender, RoutedEventArgs e)
+    {
+        bool show = ToggleRightPanelMenuItem.IsChecked;
+        RightPanelBorder.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        RightPanelColumn.Width = show ? new GridLength(336) : new GridLength(0);
+    }
+
+    private void OnExitClick(object sender, RoutedEventArgs e) => Close();
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaximizeRestoreClick(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void OnWindowStateChanged(object sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Maximized)
+        {
+            RootGrid.Margin = new Thickness(7);
+            MaxRestoreGlyph.Data = Geometry.Parse("M 2 0 L 10 0 L 10 8 M 0 2 L 8 2 L 8 10 L 0 10 Z");
+        }
+        else
+        {
+            RootGrid.Margin = new Thickness(0);
+            MaxRestoreGlyph.Data = Geometry.Parse("M 0 0 L 10 0 L 10 10 L 0 10 Z");
+        }
     }
 
     private void OnSceneUpdated(BuiltScene scene, SurfaceResult result)
@@ -77,20 +186,28 @@ public partial class MainWindow : Window
             _hitMap.TryGetValue(model, out var pt))
         {
             string u = _vm.UnitLabel;
-            double e1rm = E1rmCalculator.Epley(pt.WeightDisplay, pt.Reps);
             TooltipHeader.Text = $"{pt.Date:MMM d, yyyy}  ·  {pt.Reps} reps @ {pt.WeightDisplay:0.#} {u}";
-            TooltipBody.Text = $"Est. 1RM: {e1rm:0.#} {u}" + (pt.SetCount > 1 ? $"  ·  {pt.SetCount} sets aggregated" : "");
+            if (pt.SetCount > 1)
+            {
+                TooltipBody.Text = $"{pt.SetCount} sets logged";
+                TooltipBody.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TooltipBody.Text = string.Empty;
+                TooltipBody.Visibility = Visibility.Collapsed;
+            }
 
-            var parts = new List<string>();
-            if (pt.RepresentativeSet.Rpe.HasValue)
-                parts.Add($"RPE {pt.RepresentativeSet.Rpe.Value:0.#}");
-            if (pt.RepresentativeSet.IsWarmup)
-                parts.Add("Warm-up");
             if (!string.IsNullOrWhiteSpace(pt.RepresentativeSet.Notes))
-                parts.Add(pt.RepresentativeSet.Notes);
-
-            TooltipMeta.Text = string.Join(" · ", parts);
-            TooltipMeta.Visibility = parts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            {
+                TooltipMeta.Text = pt.RepresentativeSet.Notes;
+                TooltipMeta.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TooltipMeta.Text = string.Empty;
+                TooltipMeta.Visibility = Visibility.Collapsed;
+            }
 
             // Keep tooltip inside viewport bounds
             double left = pos.X + 16;
@@ -122,6 +239,86 @@ public partial class MainWindow : Window
     {
         var selected = ExerciseListBox.SelectedItems.OfType<ExerciseItemViewModel>().ToList();
         _vm.UpdateSelectionState(selected);
+    }
+
+    private void OnGroupExpanderLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Expander exp || exp.DataContext is not CollectionViewGroup grp) return;
+        string name = grp.Name?.ToString() ?? string.Empty;
+        _syncingExpanders = true;
+        exp.IsExpanded = !string.IsNullOrWhiteSpace(_vm.SearchQuery) || !_collapsedGroups.Contains(name);
+        _syncingExpanders = false;
+        UpdateToggleAllLabel();
+    }
+
+    private void OnGroupExpanderToggled(object sender, RoutedEventArgs e)
+    {
+        if (_syncingExpanders || sender is not Expander exp || exp.DataContext is not CollectionViewGroup grp) return;
+        if (!string.IsNullOrWhiteSpace(_vm.SearchQuery)) return; // Don't overwrite collapsed preferences while searching
+
+        string name = grp.Name?.ToString() ?? string.Empty;
+        if (exp.IsExpanded) _collapsedGroups.Remove(name);
+        else _collapsedGroups.Add(name);
+        UpdateToggleAllLabel();
+    }
+
+    private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
+    {
+        bool searching = !string.IsNullOrWhiteSpace(ExerciseSearchBox.Text);
+        _syncingExpanders = true;
+        foreach (var exp in FindVisualChildren<Expander>(ExerciseListBox))
+        {
+            if (exp.DataContext is CollectionViewGroup grp)
+            {
+                string name = grp.Name?.ToString() ?? string.Empty;
+                exp.IsExpanded = searching || !_collapsedGroups.Contains(name);
+            }
+        }
+        _syncingExpanders = false;
+        UpdateToggleAllLabel();
+    }
+
+    private void OnToggleAllGroupsClick(object sender, RoutedEventArgs e)
+    {
+        var expanders = FindVisualChildren<Expander>(ExerciseListBox).ToList();
+        if (expanders.Count == 0) return;
+
+        bool anyExpanded = expanders.Any(x => x.IsExpanded);
+        bool targetExpanded = !anyExpanded;
+
+        _syncingExpanders = true;
+        foreach (var exp in expanders)
+        {
+            exp.IsExpanded = targetExpanded;
+            if (exp.DataContext is CollectionViewGroup grp)
+            {
+                string name = grp.Name?.ToString() ?? string.Empty;
+                if (targetExpanded) _collapsedGroups.Remove(name);
+                else _collapsedGroups.Add(name);
+            }
+        }
+        _syncingExpanders = false;
+        UpdateToggleAllLabel();
+    }
+
+    private void UpdateToggleAllLabel()
+    {
+        var expanders = FindVisualChildren<Expander>(ExerciseListBox).ToList();
+        bool anyExpanded = expanders.Count == 0 || expanders.Any(x => x.IsExpanded);
+        ToggleAllGroupsBtn.Content = anyExpanded ? "Collapse All" : "Expand All";
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+                yield return match;
+            foreach (var nested in FindVisualChildren<T>(child))
+                yield return nested;
+        }
     }
 
     private void OnDeleteExerciseClick(object sender, RoutedEventArgs e)
@@ -214,11 +411,11 @@ public partial class MainWindow : Window
             int h = Math.Max(1, (int)Math.Round(Viewport.ActualHeight));
             var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
 
-            // Paint dark background behind the transparent viewport snapshot
+            // Paint light background behind the transparent viewport snapshot
             var visual = new DrawingVisual();
             using (var ctx = visual.RenderOpen())
             {
-                ctx.DrawRectangle(new SolidColorBrush(Color.FromRgb(13, 17, 23)), null, new Rect(0, 0, w, h));
+                ctx.DrawRectangle(new SolidColorBrush(Color.FromRgb(243, 246, 250)), null, new Rect(0, 0, w, h));
                 ctx.DrawRectangle(new VisualBrush(Viewport), null, new Rect(0, 0, w, h));
             }
             rtb.Render(visual);
@@ -227,7 +424,7 @@ public partial class MainWindow : Window
             encoder.Frames.Add(BitmapFrame.Create(rtb));
             using var fs = File.Create(dlg.FileName);
             encoder.Save(fs);
-            _vm.StatusText = $"Saved 3D snapshot to {Path.GetFileName(dlg.FileName)}";
+            _vm.ShowStatus($"Saved 3D snapshot to {Path.GetFileName(dlg.FileName)}");
         }
         catch (Exception ex)
         {

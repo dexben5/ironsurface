@@ -2,21 +2,32 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:h="http://helix-toolkit.org/wpf"
-        Title="IronSurface — 3D Gym Progress Tracker"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="IronSurface"
+        Icon="pack://application:,,,/Assets/IronSurface.ico"
         Width="1420" Height="860"
         MinWidth="1080" MinHeight="660"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource BgDeep}">
+        Background="{StaticResource BgDeep}"
+        StateChanged="OnWindowStateChanged">
 
-    <Grid>
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="36"
+                            CornerRadius="0"
+                            GlassFrameThickness="1"
+                            ResizeBorderThickness="6"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
-            <RowDefinition Height="52" />
+            <RowDefinition Height="36" />
             <RowDefinition Height="*" />
             <RowDefinition Height="26" />
         </Grid.RowDefinitions>
 
-        <!-- TOP HEADER BAR -->
-        <Border Grid.Row="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="16,0">
+        <!-- UNIFIED VISUAL STUDIO-STYLE TITLE + MENU BAR -->
+        <Border Grid.Row="0" Background="{StaticResource BgDeep}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,0,0,1">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -24,26 +35,61 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="10" Height="10" CornerRadius="5" Background="{StaticResource Accent}" Margin="0,0,9,0" />
-                    <TextBlock Text="IronSurface" FontSize="17" FontWeight="Bold" />
-                    <TextBlock Text="3D" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="5,1,0,0" VerticalAlignment="Center" />
-                    <Rectangle Width="1" Height="22" Fill="{StaticResource BorderSubtle}" Margin="16,0" />
-                    <TextBlock Text="{Binding SelectedExercise.Name, FallbackValue='No exercise selected'}"
-                               FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Border Background="#1D2B40" CornerRadius="4" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding SelectedExercise.MuscleGroup, FallbackValue='—'}"
-                                   FontSize="11" Foreground="{StaticResource Accent}" FontWeight="Medium" />
-                    </Border>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Image Source="pack://application:,,,/Assets/IronSurface.png"
+                           Width="20" Height="20"
+                           Margin="0,0,10,0"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           VerticalAlignment="Center" />
+
+                    <Menu VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <MenuItem Header="_File">
+                            <MenuItem Header="New Exercise..." InputGestureText="Ctrl+N" Click="OnAddExerciseClick" />
+                            <Separator Style="{StaticResource MenuSeparatorStyle}" />
+                            <MenuItem Header="Import CSV..." InputGestureText="Ctrl+I" Click="OnImportCsvClick" />
+                            <MenuItem Header="Export CSV..." InputGestureText="Ctrl+E" Click="OnExportCsvClick" />
+                            <MenuItem Header="Save Snapshot (PNG)..." InputGestureText="Ctrl+Shift+S" Command="{Binding ExportPngCommand}" />
+                            <Separator Style="{StaticResource MenuSeparatorStyle}" />
+                            <MenuItem Header="Open Data Folder" Click="OnOpenDataFolderClick" />
+                            <Separator Style="{StaticResource MenuSeparatorStyle}" />
+                            <MenuItem Header="Exit" InputGestureText="Alt+F4" Click="OnExitClick" />
+                        </MenuItem>
+
+                        <MenuItem Header="_Edit">
+                            <MenuItem Header="Delete Selected Exercise(s)" InputGestureText="Delete" IsEnabled="{Binding HasSelectedExercises}" Click="OnDeleteExerciseClick" />
+                            <MenuItem Header="Delete All Exercises..." IsEnabled="{Binding HasAnyExercises}" Click="OnDeleteAllExercisesClick" />
+                        </MenuItem>
+
+                        <MenuItem Header="_Log" ToolTip="Log a set (Ctrl+L)" Click="OnLogSetClick" />
+
+                        <MenuItem Header="_View" SubmenuOpened="OnViewMenuOpened">
+                            <MenuItem Header="Weight Unit">
+                                <MenuItem Header="Pounds (lb)" IsCheckable="False" IsChecked="{Binding IsUnitLb, Mode=OneWay}" Command="{Binding SetUnitCommand}" CommandParameter="Lb" />
+                                <MenuItem Header="Kilograms (kg)" IsCheckable="False" IsChecked="{Binding IsUnitKg, Mode=OneWay}" Command="{Binding SetUnitCommand}" CommandParameter="Kg" />
+                            </MenuItem>
+                            <Separator Style="{StaticResource MenuSeparatorStyle}" />
+                            <MenuItem x:Name="ToggleRightPanelMenuItem" Header="Stats &amp; History Panel" IsCheckable="True" IsChecked="True" Click="OnToggleRightPanelClick" />
+                        </MenuItem>
+                    </Menu>
                 </StackPanel>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Unit" Foreground="{StaticResource TextMuted}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox ItemsSource="{Binding WeightUnits}" SelectedItem="{Binding SelectedUnit}" Width="62" Margin="0,0,12,0" />
-
-                    <Button Content="Import CSV" Style="{StaticResource DarkButton}" Margin="0,0,6,0" Click="OnImportCsvClick" />
-                    <Button Content="Export CSV" Style="{StaticResource DarkButton}" Margin="0,0,6,0" Click="OnExportCsvClick" />
-                    <Button Content="Save PNG" Style="{StaticResource DarkButton}" Command="{Binding ExportPngCommand}" />
+                <!-- Native-style window caption buttons -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button Style="{StaticResource CaptionButton}" ToolTip="Minimize" Click="OnMinimizeClick">
+                        <Rectangle Width="10" Height="1" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </Button>
+                    <Button Style="{StaticResource CaptionButton}" ToolTip="Maximize / Restore" Click="OnMaximizeRestoreClick">
+                        <Path x:Name="MaxRestoreGlyph"
+                              Data="M 0 0 L 10 0 L 10 10 L 0 10 Z"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1"
+                              Fill="Transparent" />
+                    </Button>
+                    <Button Style="{StaticResource CloseCaptionButton}" ToolTip="Close" Click="OnExitClick">
+                        <Path Data="M 0 0 L 10 10 M 10 0 L 0 10"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.1" />
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
@@ -53,359 +99,390 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="242" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="336" />
+                <ColumnDefinition x:Name="RightPanelColumn" Width="336" />
             </Grid.ColumnDefinitions>
 
             <!-- LEFT SIDEBAR: EXERCISES -->
             <Border Grid.Column="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,0,1,0">
-                <Grid Margin="12">
+                <Grid Margin="12,12,12,8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="EXERCISES" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Content="+ New" Style="{StaticResource AccentButton}" Padding="9,3" FontSize="11.5" Click="OnAddExerciseClick" />
-                    </Grid>
-
-                    <TextBox Grid.Row="1"
+                    <TextBox x:Name="ExerciseSearchBox"
+                             Grid.Row="0"
                              Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="Filter exercises by name or muscle group"
-                             Margin="0,0,0,10" />
+                             TextChanged="OnSearchTextChanged"
+                             ToolTip="Filter exercises by name or category"
+                             Margin="0,0,0,7" />
 
-                    <ListBox x:Name="ExerciseListBox"
-                             Grid.Row="2"
-                             ItemsSource="{Binding FilteredExercises}"
-                             SelectedItem="{Binding SelectedExercise}"
-                             SelectionMode="Extended"
-                             SelectionChanged="OnExerciseSelectionChanged"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             ItemContainerStyle="{StaticResource ExerciseListItem}">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="1" Text="{Binding MuscleGroup}" FontSize="10.5" Foreground="{StaticResource TextMuted}" Margin="6,1,0,0" />
-                                    </Grid>
-                                    <TextBlock Text="{Binding BadgeText}" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-
-                    <Grid Grid.Row="3" Margin="0,8,0,0">
+                    <Grid Grid.Row="1" Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="6" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0"
-                                Content="{Binding DeleteSelectedButtonText}"
-                                Style="{StaticResource DangerGhostButton}"
-                                IsEnabled="{Binding HasSelectedExercises}"
-                                FontSize="11.5"
-                                ToolTip="Delete selected exercise(s) — use Shift+Click or Ctrl+Click to select multiple"
-                                Click="OnDeleteExerciseClick" />
-                        <Button Grid.Column="2"
-                                Content="Delete All"
-                                Style="{StaticResource DangerGhostButton}"
-                                IsEnabled="{Binding HasAnyExercises}"
-                                FontSize="11.5"
-                                Padding="8,3"
-                                ToolTip="Delete every exercise and all logged sets"
-                                Click="OnDeleteAllExercisesClick" />
+                        <TextBlock Grid.Column="0" Text="Sort" FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="2,0,6,0" />
+                        <ComboBox Grid.Column="1"
+                                  ItemsSource="{Binding SortOptions}"
+                                  SelectedItem="{Binding SelectedSortOption}"
+                                  FontSize="11.5" />
+                        <Button x:Name="ToggleAllGroupsBtn"
+                                Grid.Column="3"
+                                Content="Collapse All"
+                                Style="{StaticResource SecondaryButton}"
+                                FontSize="11"
+                                Padding="7,3.5"
+                                ToolTip="Collapse or expand all category sections"
+                                Click="OnToggleAllGroupsClick" />
                     </Grid>
+
+                    <ListBox x:Name="ExerciseListBox"
+                             Grid.Row="2"
+                             ItemsSource="{Binding GroupedExercises}"
+                             SelectedItem="{Binding SelectedExercise}"
+                             SelectionMode="Extended"
+                             SelectionChanged="OnExerciseSelectionChanged"
+                             KeyDown="OnExerciseListKeyDown"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ItemContainerStyle="{StaticResource ExerciseListItem}">
+                        <ListBox.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.ContainerStyle>
+                                    <Style TargetType="GroupItem">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="GroupItem">
+                                                    <Expander Style="{StaticResource CategoryExpander}"
+                                                              Loaded="OnGroupExpanderLoaded"
+                                                              Expanded="OnGroupExpanderToggled"
+                                                              Collapsed="OnGroupExpanderToggled">
+                                                        <Expander.Header>
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock Text="{Binding Name}"
+                                                                           FontSize="11.5"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="{StaticResource TextSecondary}"
+                                                                           VerticalAlignment="Center" />
+                                                                <Border Grid.Column="1"
+                                                                        Background="#EAEAEA"
+                                                                        CornerRadius="8"
+                                                                        Padding="6,0.5"
+                                                                        VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding ItemCount}"
+                                                                               FontSize="10"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="{StaticResource TextMuted}" />
+                                                                </Border>
+                                                            </Grid>
+                                                        </Expander.Header>
+                                                        <ItemsPresenter />
+                                                    </Expander>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </GroupStyle.ContainerStyle>
+                            </GroupStyle>
+                        </ListBox.GroupStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding BadgeText}" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,1.5,0,0" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                 </Grid>
             </Border>
 
-            <!-- CENTER COLUMN: 3D VIEWPORT + CONTROLS -->
-            <Grid Grid.Column="1">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+            <!-- CENTER COLUMN: FULL-HEIGHT 3D VIEWPORT -->
+            <Grid Grid.Column="1" ClipToBounds="True">
+                <Grid.Background>
+                    <RadialGradientBrush Center="0.5,0.45" RadiusX="0.72" RadiusY="0.72">
+                        <GradientStop Color="#FFFFFF" Offset="0" />
+                        <GradientStop Color="#EFF2F6" Offset="1" />
+                    </RadialGradientBrush>
+                </Grid.Background>
 
-                <!-- 3D Viewport Container -->
-                <Grid Grid.Row="0" ClipToBounds="True">
-                    <Grid.Background>
-                        <RadialGradientBrush Center="0.5,0.45" RadiusX="0.7" RadiusY="0.7">
-                            <GradientStop Color="#162030" Offset="0" />
-                            <GradientStop Color="#0D1117" Offset="1" />
-                        </RadialGradientBrush>
-                    </Grid.Background>
+                <h:HelixViewport3D x:Name="Viewport"
+                                   ModelUpDirection="0,0,1"
+                                   ShowCoordinateSystem="False"
+                                   ShowCameraTarget="False"
+                                   ShowViewCube="False"
+                                   ShowFrameRate="False"
+                                   ZoomExtentsWhenLoaded="False"
+                                   IsHeadLightEnabled="False"
+                                   Background="Transparent"
+                                   MouseMove="OnViewportMouseMove"
+                                   MouseLeave="OnViewportMouseLeave">
+                    <h:HelixViewport3D.Camera>
+                        <PerspectiveCamera Position="1.8,-15.2,10.8"
+                                           LookDirection="4.2,19.7,-8.07"
+                                           UpDirection="0,0,1"
+                                           FieldOfView="42" />
+                    </h:HelixViewport3D.Camera>
 
-                    <h:HelixViewport3D x:Name="Viewport"
-                                       ModelUpDirection="0,0,1"
-                                       ShowCoordinateSystem="False"
-                                       ShowViewCube="False"
-                                       ShowFrameRate="False"
-                                       ZoomExtentsWhenLoaded="False"
-                                       IsHeadLightEnabled="False"
-                                       Background="Transparent"
-                                       MouseMove="OnViewportMouseMove"
-                                       MouseLeave="OnViewportMouseLeave">
-                        <h:HelixViewport3D.Camera>
-                            <PerspectiveCamera Position="1.8,-15.2,10.8"
-                                               LookDirection="4.2,19.7,-8.07"
-                                               UpDirection="0,0,1"
-                                               FieldOfView="42" />
-                        </h:HelixViewport3D.Camera>
+                    <!-- Three-point neutral studio lighting for smooth surface shading -->
+                    <ModelVisual3D>
+                        <ModelVisual3D.Content>
+                            <Model3DGroup>
+                                <AmbientLight Color="#9098A4" />
+                                <DirectionalLight Color="#E8EDF4" Direction="-0.6,0.7,-1.0" />
+                                <DirectionalLight Color="#A8B8CE" Direction="0.8,-0.6,-0.5" />
+                                <DirectionalLight Color="#606878" Direction="0.0,0.4,1.0" />
+                            </Model3DGroup>
+                        </ModelVisual3D.Content>
+                    </ModelVisual3D>
 
-                        <!-- Three-point soft studio lighting for smooth surface shading -->
-                        <ModelVisual3D>
-                            <ModelVisual3D.Content>
-                                <Model3DGroup>
-                                    <AmbientLight Color="#687890" />
-                                    <DirectionalLight Color="#D8E4F8" Direction="-0.6,0.7,-1.0" />
-                                    <DirectionalLight Color="#7BA4D8" Direction="0.8,-0.6,-0.5" />
-                                    <DirectionalLight Color="#48566E" Direction="0.0,0.4,1.0" />
-                                </Model3DGroup>
-                            </ModelVisual3D.Content>
-                        </ModelVisual3D>
+                    <ModelVisual3D x:Name="CageVisual" />
+                    <ModelVisual3D x:Name="SurfaceVisual" />
+                    <ModelVisual3D x:Name="PointsVisual" />
+                    <ModelVisual3D x:Name="LabelsVisual" />
+                </h:HelixViewport3D>
 
-                        <ModelVisual3D x:Name="CageVisual" />
-                        <ModelVisual3D x:Name="SurfaceVisual" />
-                        <ModelVisual3D x:Name="PointsVisual" />
-                        <ModelVisual3D x:Name="LabelsVisual" />
-                    </h:HelixViewport3D>
+                <!-- Top-left surface mode and badge -->
+                <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,12"
+                        Background="#E6FFFFFF" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
+                        CornerRadius="6" Padding="10,5">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding SurfaceModeBadge}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
 
-                    <!-- Top-left surface mode badge -->
-                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,12"
-                            Background="#CC151B25" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
-                            CornerRadius="6" Padding="10,5">
-                        <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="7" Height="7" Fill="{StaticResource Accent}" Margin="0,0,7,0" VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding SurfaceModeBadge}" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource TextPrimary}" />
-                        </StackPanel>
-                    </Border>
+                <!-- Bottom-right weight color legend (placed before Settings panel so popover always stays on top) -->
+                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,14"
+                        Background="#E6FFFFFF" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
+                        CornerRadius="6" Padding="8,10">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="{Binding LegendMaxText}" FontSize="10.5" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" Margin="0,0,0,5" />
+                        <Border Width="14" Height="118" CornerRadius="3" Background="{Binding LegendBrush}" BorderBrush="#D0D0D0" BorderThickness="1" />
+                        <TextBlock Text="{Binding LegendMinText}" FontSize="10.5" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" Margin="0,5,0,0" />
+                    </StackPanel>
+                </Border>
 
-                    <!-- Top-right camera preset chips -->
-                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14,12" Orientation="Horizontal">
+                <!-- Top-right camera preset chips + collapsible viewport settings toggle -->
+                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14,12">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Content="Iso" Style="{StaticResource ChipButton}" Margin="0,0,4,0" Command="{Binding SetCameraPresetCommand}" CommandParameter="Isometric" />
                         <Button Content="Date–Wt" Style="{StaticResource ChipButton}" Margin="0,0,4,0" Command="{Binding SetCameraPresetCommand}" CommandParameter="FrontDateWeight" />
                         <Button Content="Reps–Wt" Style="{StaticResource ChipButton}" Margin="0,0,4,0" Command="{Binding SetCameraPresetCommand}" CommandParameter="SideRepsWeight" />
-                        <Button Content="Top" Style="{StaticResource ChipButton}" Command="{Binding SetCameraPresetCommand}" CommandParameter="TopDateReps" />
+                        <Button Content="Top" Style="{StaticResource ChipButton}" Margin="0,0,8,0" Command="{Binding SetCameraPresetCommand}" CommandParameter="TopDateReps" />
+
+                        <ToggleButton x:Name="ViewportSettingsToggle"
+                                      Style="{StaticResource ChipToggleButton}"
+                                      IsChecked="False"
+                                      ToolTip="Toggle viewport settings &amp; overlays">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Canvas Width="12" Height="11" Margin="0,0,6,0" VerticalAlignment="Center">
+                                    <Line X1="0" Y1="2.2" X2="12" Y2="2.2" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.2" />
+                                    <Ellipse Canvas.Left="2.5" Canvas.Top="0.5" Width="3.4" Height="3.4" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                                    <Line X1="0" Y1="5.7" X2="12" Y2="5.7" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.2" />
+                                    <Ellipse Canvas.Left="7" Canvas.Top="4" Width="3.4" Height="3.4" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                                    <Line X1="0" Y1="9.2" X2="12" Y2="9.2" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.2" />
+                                    <Ellipse Canvas.Left="4" Canvas.Top="7.5" Width="3.4" Height="3.4" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                                </Canvas>
+                                <TextBlock Text="Settings" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                            </StackPanel>
+                        </ToggleButton>
                     </StackPanel>
 
-                    <!-- Right-side weight color legend -->
-                    <Border HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"
-                            Background="#BF151B25" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
-                            CornerRadius="6" Padding="8,10">
-                        <StackPanel HorizontalAlignment="Center">
-                            <TextBlock Text="{Binding LegendMaxText}" FontSize="10.5" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" Margin="0,0,0,5" />
-                            <Border Width="14" Height="130" CornerRadius="3" Background="{Binding LegendBrush}" BorderBrush="#40FFFFFF" BorderThickness="1" />
-                            <TextBlock Text="{Binding LegendMinText}" FontSize="10.5" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" Margin="0,5,0,0" />
+                    <!-- Collapsible Blender-style Viewport Settings Panel -->
+                    <Border Visibility="{Binding IsChecked, ElementName=ViewportSettingsToggle, Converter={StaticResource BoolToVis}}"
+                            HorizontalAlignment="Right"
+                            Width="256"
+                            Margin="0,6,0,0"
+                            Background="#F5FFFFFF"
+                            BorderBrush="{StaticResource BorderControl}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,12">
+                        <Border.Effect>
+                            <DropShadowEffect Color="#000000" Opacity="0.11" BlurRadius="16" ShadowDepth="4" />
+                        </Border.Effect>
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <TextBlock Text="Viewport Settings" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <ToggleButton IsChecked="{Binding IsChecked, ElementName=ViewportSettingsToggle}"
+                                              HorizontalAlignment="Right"
+                                              Width="22" Height="22"
+                                              Cursor="Hand"
+                                              ToolTip="Close">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border x:Name="Bd" Background="Transparent" CornerRadius="4">
+                                                <TextBlock Text="×" FontSize="14" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="#EFEFEF" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+                            </Grid>
+
+                            <!-- DATA SECTION -->
+                            <TextBlock Text="DATA" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6" />
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="74" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Range" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding DateRanges}" SelectedItem="{Binding SelectedDateRange}" />
+                            </Grid>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="74" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Aggregate" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding AggregationModes}" SelectedItem="{Binding SelectedAggregation}" />
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="74" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Rep Slice" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableRepSlices}" SelectedItem="{Binding HighlightRepCount}" ToolTip="Highlight a single rep-count progression curve across the 3D surface" />
+                            </Grid>
+
+                            <Rectangle Height="1" Fill="{StaticResource BorderSubtle}" Margin="0,2,0,10" />
+
+                            <!-- SURFACE SECTION -->
+                            <TextBlock Text="SURFACE" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6" />
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="74" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Color" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding Colormaps}" SelectedItem="{Binding SelectedColormap}" />
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="74" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Edges" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding ExtrapolationModes}" SelectedItem="{Binding SelectedExtrapolation}" />
+                            </Grid>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="74" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Smoothing" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <Slider Grid.Column="1" Minimum="0" Maximum="1" TickFrequency="0.05"
+                                        Value="{Binding Smoothing}"
+                                        VerticalAlignment="Center"
+                                        ToolTip="Left = tight fit through exact logged sets · Right = smoother overall trend" />
+                            </Grid>
+
+                            <Rectangle Height="1" Fill="{StaticResource BorderSubtle}" Margin="0,0,0,10" />
+
+                            <!-- OVERLAYS SECTION -->
+                            <TextBlock Text="OVERLAYS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6" />
+                            <UniformGrid Columns="2">
+                                <CheckBox Content="Points" IsChecked="{Binding ShowPoints}" FontSize="12" Margin="0,0,0,6" />
+                                <CheckBox Content="Drop-lines" IsChecked="{Binding ShowDropLines}" FontSize="12" Margin="0,0,0,6" />
+                                <CheckBox Content="Contours" IsChecked="{Binding ShowContours}" FontSize="12" />
+                                <CheckBox Content="Wireframe" IsChecked="{Binding ShowWireframe}" FontSize="12" />
+                            </UniformGrid>
                         </StackPanel>
                     </Border>
+                </StackPanel>
 
-                    <!-- Empty state call-to-action overlay -->
-                    <Border Visibility="{Binding IsEmptyState, Converter={StaticResource BoolToVis}}"
-                            HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Background="#E6151B25" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
-                            CornerRadius="12" Padding="28,22" MaxWidth="380">
-                        <StackPanel HorizontalAlignment="Center">
-                            <TextBlock Text="Ready to Visualize Progress" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,8" />
-                            <TextBlock Text="{Binding EmptyOverlayMessage}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,16" />
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                <Button Content="Import CSV" Style="{StaticResource AccentButton}" Margin="0,0,8,0" Click="OnImportCsvClick" />
-                                <Button Content="+ Add Exercise" Style="{StaticResource DarkButton}" Click="OnAddExerciseClick" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Hover tooltip card over 3D spheres -->
-                    <Canvas IsHitTestVisible="False">
-                        <Border x:Name="PointTooltip"
-                                Visibility="Collapsed"
-                                Background="#F0151C28"
-                                BorderBrush="{StaticResource Accent}"
-                                BorderThickness="1"
-                                CornerRadius="7"
-                                Padding="11,8">
-                            <StackPanel>
-                                <TextBlock x:Name="TooltipHeader" FontWeight="Bold" FontSize="12.5" Foreground="{StaticResource Accent}" />
-                                <TextBlock x:Name="TooltipBody" FontSize="11.5" Foreground="{StaticResource TextPrimary}" Margin="0,3,0,0" />
-                                <TextBlock x:Name="TooltipMeta" FontSize="10.5" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </Border>
-                    </Canvas>
-                </Grid>
-
-                <!-- BOTTOM SURFACE CONTROL STRIP -->
-                <Border Grid.Row="1" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="14,10">
-                    <StackPanel>
-                        <WrapPanel Margin="0,0,0,8" VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
-                                <TextBlock Text="Range" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <ComboBox ItemsSource="{Binding DateRanges}" SelectedItem="{Binding SelectedDateRange}" Width="108" />
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
-                                <TextBlock Text="Aggregate" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <ComboBox ItemsSource="{Binding AggregationModes}" SelectedItem="{Binding SelectedAggregation}" Width="122" />
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
-                                <TextBlock Text="Color" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <ComboBox ItemsSource="{Binding Colormaps}" SelectedItem="{Binding SelectedColormap}" Width="108" />
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
-                                <TextBlock Text="Edges" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <ComboBox ItemsSource="{Binding ExtrapolationModes}" SelectedItem="{Binding SelectedExtrapolation}" Width="128" />
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                <TextBlock Text="Rep Slice" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <ComboBox ItemsSource="{Binding AvailableRepSlices}" SelectedItem="{Binding HighlightRepCount}" Width="70" ToolTip="Highlight a single rep-count progression curve across the 3D surface" />
-                            </StackPanel>
-                        </WrapPanel>
-
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="180" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-
-                            <TextBlock Grid.Column="0" Text="Smoothing" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <Slider Grid.Column="1" Minimum="0" Maximum="1" TickFrequency="0.05"
-                                    Value="{Binding Smoothing}"
-                                    VerticalAlignment="Center"
-                                    ToolTip="Left = tight fit through exact logged sets · Right = smoother overall trend" />
-
-                            <WrapPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <CheckBox Content="Points" IsChecked="{Binding ShowPoints}" Margin="14,0,0,0" />
-                                <CheckBox Content="Drop-lines" IsChecked="{Binding ShowDropLines}" Margin="14,0,0,0" />
-                                <CheckBox Content="Contours" IsChecked="{Binding ShowContours}" Margin="14,0,0,0" />
-                                <CheckBox Content="Wireframe" IsChecked="{Binding ShowWireframe}" Margin="14,0,0,0" />
-                                <CheckBox Content="Warm-ups" IsChecked="{Binding IncludeWarmups}" Margin="14,0,0,0" />
-                            </WrapPanel>
-                        </Grid>
+                <!-- Empty state call-to-action overlay -->
+                <Border Visibility="{Binding IsEmptyState, Converter={StaticResource BoolToVis}}"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="#F2FFFFFF" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
+                        CornerRadius="10" Padding="28,22" MaxWidth="380">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#000000" Opacity="0.06" BlurRadius="16" ShadowDepth="2" />
+                    </Border.Effect>
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="No Data to Display" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,6" />
+                        <TextBlock Text="{Binding EmptyOverlayMessage}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5" />
                     </StackPanel>
                 </Border>
+
+                <!-- Hover tooltip card over 3D spheres -->
+                <Canvas IsHitTestVisible="False">
+                    <Border x:Name="PointTooltip"
+                            Visibility="Collapsed"
+                            Background="#FAFFFFFF"
+                            BorderBrush="{StaticResource Accent}"
+                            BorderThickness="1"
+                            CornerRadius="7"
+                            Padding="11,8">
+                        <Border.Effect>
+                            <DropShadowEffect Color="#000000" Opacity="0.10" BlurRadius="12" ShadowDepth="2" />
+                        </Border.Effect>
+                        <StackPanel>
+                            <TextBlock x:Name="TooltipHeader" FontWeight="Bold" FontSize="12.5" Foreground="{StaticResource Accent}" />
+                            <TextBlock x:Name="TooltipBody" FontSize="11.5" Foreground="{StaticResource TextPrimary}" Margin="0,3,0,0" />
+                            <TextBlock x:Name="TooltipMeta" FontSize="10.5" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+                </Canvas>
             </Grid>
 
-            <!-- RIGHT PANEL: LOG, STATS & HISTORY -->
-            <Border Grid.Column="2" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1,0,0,0">
+            <!-- RIGHT PANEL: STATS & HISTORY -->
+            <Border x:Name="RightPanelBorder" Grid.Column="2" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1,0,0,0">
                 <TabControl Margin="10,4,10,10">
-                    <!-- TAB 1: LOG & STATS -->
-                    <TabItem Header="Log &amp; Stats">
+                    <!-- TAB 1: STATS -->
+                    <TabItem Header="Stats">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="2,10,4,4">
                             <StackPanel>
-                                <!-- Quick Log Card -->
-                                <Border Style="{StaticResource StatCard}" Margin="0,0,0,12">
-                                    <StackPanel>
-                                        <Grid Margin="0,0,0,10">
-                                            <TextBlock Text="QUICK LOG SET" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Accent}" VerticalAlignment="Center" />
-                                            <Button Content="Repeat Last" Style="{StaticResource ChipButton}" HorizontalAlignment="Right" Command="{Binding RepeatLastSetCommand}" />
-                                        </Grid>
-
-                                        <TextBlock Text="Date" FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
-                                        <DatePicker SelectedDate="{Binding LogDate}" Margin="0,0,0,9" />
-
-                                        <Grid Margin="0,0,0,9">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="8" />
-                                                <ColumnDefinition Width="0.72*" />
-                                                <ColumnDefinition Width="8" />
-                                                <ColumnDefinition Width="0.62*" />
-                                            </Grid.ColumnDefinitions>
-
-                                            <StackPanel Grid.Column="0">
-                                                <TextBlock FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3">
-                                                    <Run Text="Weight (" /><Run Text="{Binding UnitLabel, Mode=OneWay}" /><Run Text=")" />
-                                                </TextBlock>
-                                                <TextBox Text="{Binding LogWeightText, UpdateSourceTrigger=PropertyChanged}" />
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2">
-                                                <TextBlock Text="Reps" FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
-                                                <TextBox Text="{Binding LogRepsText, UpdateSourceTrigger=PropertyChanged}" />
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="4">
-                                                <TextBlock Text="Sets ×" FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
-                                                <TextBox Text="{Binding LogSetCountText, UpdateSourceTrigger=PropertyChanged}" />
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <Grid Margin="0,0,0,9">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="80" />
-                                                <ColumnDefinition Width="10" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0">
-                                                <TextBlock Text="RPE (opt)" FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
-                                                <TextBox Text="{Binding LogRpeText, UpdateSourceTrigger=PropertyChanged}" />
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2">
-                                                <TextBlock Text="Notes (opt)" FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
-                                                <TextBox Text="{Binding LogNotes, UpdateSourceTrigger=PropertyChanged}" />
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <Grid Margin="0,2,0,0">
-                                            <CheckBox Content="Warm-up set" IsChecked="{Binding LogIsWarmup}" VerticalAlignment="Center" />
-                                            <Button Content="Add to Log" Style="{StaticResource AccentButton}" HorizontalAlignment="Right" Padding="18,6" Command="{Binding LogSetCommand}" />
-                                        </Grid>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Stats Grid -->
-                                <TextBlock Text="PROGRESS STATS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="2,0,0,8" />
-                                <UniformGrid Columns="2" Margin="0,0,0,12">
+                                <!-- Stats Grid (formula-free real metrics) -->
+                                <UniformGrid Columns="2" Margin="0,0,0,14">
                                     <Border Style="{StaticResource StatCard}" Margin="0,0,5,6">
                                         <StackPanel>
                                             <TextBlock Text="Best Weight" FontSize="11" Foreground="{StaticResource TextSecondary}" />
-                                            <TextBlock Text="{Binding BestWeightText}" FontSize="19" FontWeight="Bold" Margin="0,2,0,0" />
+                                            <TextBlock Text="{Binding BestWeightText}" FontSize="19" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,2,0,0" />
+                                            <TextBlock Text="{Binding BestWeightSubText}" FontSize="10.5" Foreground="{StaticResource TextMuted}" Margin="0,1,0,0" />
                                         </StackPanel>
                                     </Border>
                                     <Border Style="{StaticResource StatCard}" Margin="5,0,0,6">
                                         <StackPanel>
-                                            <TextBlock Text="Est. 1RM (Epley)" FontSize="11" Foreground="{StaticResource TextSecondary}" />
-                                            <TextBlock Text="{Binding BestE1rmText}" FontSize="19" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,2,0,0" />
+                                            <TextBlock Text="Total Volume" FontSize="11" Foreground="{StaticResource TextSecondary}" />
+                                            <TextBlock Text="{Binding TotalVolumeText}" FontSize="19" FontWeight="Bold" Margin="0,2,0,0" />
+                                            <TextBlock Text="Σ weight × reps" FontSize="10.5" Foreground="{StaticResource TextMuted}" Margin="0,1,0,0" />
                                         </StackPanel>
                                     </Border>
                                     <Border Style="{StaticResource StatCard}" Margin="0,0,5,0">
                                         <StackPanel>
-                                            <TextBlock Text="Total Volume" FontSize="11" Foreground="{StaticResource TextSecondary}" />
-                                            <TextBlock Text="{Binding TotalVolumeText}" FontSize="16.5" FontWeight="SemiBold" Margin="0,2,0,0" />
+                                            <TextBlock Text="Sessions" FontSize="11" Foreground="{StaticResource TextSecondary}" />
+                                            <TextBlock Text="{Binding SessionsCountText}" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,0" />
                                         </StackPanel>
                                     </Border>
                                     <Border Style="{StaticResource StatCard}" Margin="5,0,0,0">
                                         <StackPanel>
-                                            <TextBlock Text="Est. 1RM Trend" FontSize="11" Foreground="{StaticResource TextSecondary}" />
-                                            <TextBlock Text="{Binding TrendText}" FontSize="16.5" FontWeight="SemiBold" Foreground="{StaticResource Success}" Margin="0,2,0,0" />
+                                            <TextBlock Text="Total Sets" FontSize="11" Foreground="{StaticResource TextSecondary}" />
+                                            <TextBlock Text="{Binding TotalSetsCountText}" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,0" />
                                         </StackPanel>
                                     </Border>
                                 </UniformGrid>
 
                                 <!-- Rep Range PRs -->
-                                <Grid Margin="2,0,2,6">
-                                    <TextBlock Text="REP-RANGE PRs" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" />
-                                    <TextBlock HorizontalAlignment="Right" FontSize="11" Foreground="{StaticResource TextMuted}">
-                                        <Run Text="{Binding SessionsCountText, Mode=OneWay}" /><Run Text=" sessions · " />
-                                        <Run Text="{Binding WorkingSetsCountText, Mode=OneWay}" /><Run Text=" sets" />
-                                    </TextBlock>
-                                </Grid>
+                                <TextBlock Text="REP-RANGE PRs" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="2,0,0,6" />
 
                                 <Border Style="{StaticResource StatCard}" Padding="0">
-                                    <DataGrid ItemsSource="{Binding RepPrRows}" IsReadOnly="True" MaxHeight="260" BorderThickness="0">
+                                    <DataGrid ItemsSource="{Binding RepPrRows}" IsReadOnly="True" MaxHeight="380" BorderThickness="0">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="Reps" Binding="{Binding Reps}" Width="56" />
                                             <DataGridTextColumn Header="Best Weight" Binding="{Binding BestWeightText}" Width="*" />
@@ -424,17 +501,16 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <TextBlock Text="Double-click weight, reps, RPE, or notes to edit live."
+                            <TextBlock Text="Double-click weight, reps, or notes to edit live."
                                        FontSize="11" Foreground="{StaticResource TextMuted}" Margin="2,0,0,8" />
 
                             <DataGrid Grid.Row="1" ItemsSource="{Binding HistoryRows}" SelectionMode="Single">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Date" Binding="{Binding DateText}" IsReadOnly="True" Width="82" />
-                                    <DataGridTextColumn Header="Reps" Binding="{Binding Reps, UpdateSourceTrigger=LostFocus}" Width="44" />
-                                    <DataGridTextColumn Header="Wt" Binding="{Binding WeightDisplay, UpdateSourceTrigger=LostFocus}" Width="52" />
-                                    <DataGridTextColumn Header="e1RM" Binding="{Binding Est1RmText}" IsReadOnly="True" Width="46" />
-                                    <DataGridCheckBoxColumn Header="W" Binding="{Binding IsWarmup, UpdateSourceTrigger=PropertyChanged}" Width="30" />
-                                    <DataGridTemplateColumn Header="" Width="32">
+                                    <DataGridTextColumn Header="Reps" Binding="{Binding Reps, UpdateSourceTrigger=LostFocus}" Width="42" />
+                                    <DataGridTextColumn Header="Wt" Binding="{Binding WeightDisplay, UpdateSourceTrigger=LostFocus}" Width="50" />
+                                    <DataGridTextColumn Header="Notes" Binding="{Binding Notes, UpdateSourceTrigger=LostFocus}" Width="*" />
+                                    <DataGridTemplateColumn Header="" Width="30">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
                                                 <Button Content="×"
@@ -456,12 +532,8 @@
         </Grid>
 
         <!-- BOTTOM STATUS BAR -->
-        <Border Grid.Row="2" Background="#0A0E14" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="14,0">
-            <Grid>
-                <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
-                <TextBlock Text="Right-drag: Orbit  ·  Middle-drag: Pan  ·  Scroll: Zoom  ·  Hover spheres: Set details"
-                           HorizontalAlignment="Right" FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
-            </Grid>
+        <Border Grid.Row="2" Background="#F3F3F3" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="14,0">
+            <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
         </Border>
     </Grid>
 </Window>

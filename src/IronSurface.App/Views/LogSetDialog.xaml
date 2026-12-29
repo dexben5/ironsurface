@@ -1,0 +1,60 @@
+<Window x:Class="IronSurface.App.Views.LogSetDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Log Set"
+        Width="400" Height="395"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{StaticResource BgSurface}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="Log Set" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button x:Name="RepeatLastBtn" Content="Repeat Last" Style="{StaticResource SecondaryButton}" FontSize="11.5" Padding="10,4" HorizontalAlignment="Right" Click="OnRepeatLastClick" />
+        </Grid>
+
+        <StackPanel Grid.Row="1" VerticalAlignment="Top">
+            <TextBlock Text="Exercise" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,4" />
+            <ComboBox x:Name="ExerciseBox" DisplayMemberPath="Name" Margin="0,0,0,12" SelectionChanged="OnExerciseSelectionChanged" />
+
+            <TextBlock Text="Date" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,4" />
+            <DatePicker x:Name="DateBox" Margin="0,0,0,12" />
+
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="0.72*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="0.62*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock x:Name="WeightLabel" Text="Weight (lb)" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,4" />
+                    <TextBox x:Name="WeightBox" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="Reps" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,4" />
+                    <TextBox x:Name="RepsBox" />
+                </StackPanel>
+                <StackPanel Grid.Column="4">
+                    <TextBlock Text="Sets ×" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,4" />
+                    <TextBox x:Name="SetCountBox" Text="1" />
+                </StackPanel>
+            </Grid>
+
+            <TextBlock Text="Notes (optional)" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,4" />
+            <TextBox x:Name="NotesBox" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button Content="Cancel" Style="{StaticResource SecondaryButton}" Width="86" Margin="0,0,8,0" IsCancel="True" />
+            <Button Content="Add to Log" Style="{StaticResource AccentButton}" Width="116" IsDefault="True" Click="OnAddClick" />
+        </StackPanel>
+    </Grid>
+</Window>

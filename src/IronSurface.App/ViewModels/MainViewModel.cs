@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using IronSurface.App.Rendering;
@@ -13,6 +16,19 @@ namespace IronSurface.App.ViewModels;
 
 public sealed record RepPrDisplayRow(int Reps, string BestWeightText, string DateText);
 
+public enum ExerciseSortMode
+{
+    Name,
+    MostRecent,
+    MostSets,
+    HeaviestPr
+}
+
+public sealed record ExerciseSortOption(ExerciseSortMode Mode, string Label)
+{
+    public override string ToString() => Label;
+}
+
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly GymDatabase _db;
@@ -20,17 +36,28 @@ public sealed partial class MainViewModel : ObservableObject
     private List<ExerciseSummary> _allSummaries = [];
     private List<ExerciseSet> _currentSets = [];
     private CancellationTokenSource? _rebuildCts;
+    private readonly DispatcherTimer _statusResetTimer;
+    private string _ambientStatusText = "No workouts logged yet";
     private bool _suppressRebuild;
+    private bool _suppressSelectionReload;
 
     public event Action<BuiltScene, SurfaceResult>? SceneUpdated;
     public event Action<CameraPreset>? CameraPresetRequested;
     public event Action? ExportPngRequested;
-    public event Action<string, string>? StatusNotification;
 
     public ObservableCollection<ExerciseItemViewModel> FilteredExercises { get; } = [];
+    public ICollectionView GroupedExercises { get; }
     public ObservableCollection<SetRowViewModel> HistoryRows { get; } = [];
     public ObservableCollection<RepPrDisplayRow> RepPrRows { get; } = [];
     public ObservableCollection<int?> AvailableRepSlices { get; } = [];
+
+    public IReadOnlyList<ExerciseSortOption> SortOptions { get; } =
+    [
+        new(ExerciseSortMode.Name, "A–Z"),
+        new(ExerciseSortMode.MostRecent, "Most Recent"),
+        new(ExerciseSortMode.MostSets, "Most Sets"),
+        new(ExerciseSortMode.HeaviestPr, "Heaviest PR")
+    ];
 
     public IReadOnlyList<WeightUnit> WeightUnits { get; } = Enum.GetValues<WeightUnit>();
     public IReadOnlyList<ColormapType> Colormaps { get; } = Enum.GetValues<ColormapType>();
@@ -39,6 +66,7 @@ public sealed partial class MainViewModel : ObservableObject
     public IReadOnlyList<DateRangeFilter> DateRanges { get; } = Enum.GetValues<DateRangeFilter>();
 
     [ObservableProperty] private string _searchQuery = string.Empty;
+    [ObservableProperty] private ExerciseSortOption _selectedSortOption;
     [ObservableProperty] private ExerciseItemViewModel? _selectedExercise;
     [ObservableProperty] private int _selectedExerciseCount;
     [ObservableProperty] private string _deleteSelectedButtonText = "Delete Selected";
@@ -55,41 +83,77 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _showWireframe = false;
     [ObservableProperty] private bool _showContours = true;
     [ObservableProperty] private bool _showDropLines = true;
-    [ObservableProperty] private bool _includeWarmups = false;
     [ObservableProperty] private int? _highlightRepCount;
 
-    // Quick Log Fields
-    [ObservableProperty] private DateTime _logDate = DateTime.Today;
-    [ObservableProperty] private string _logWeightText = "135";
-    [ObservableProperty] private string _logRepsText = "5";
-    [ObservableProperty] private string _logSetCountText = "1";
-    [ObservableProperty] private string _logRpeText = string.Empty;
-    [ObservableProperty] private bool _logIsWarmup = false;
-    [ObservableProperty] private string _logNotes = string.Empty;
-
-    // Stats Display
+    // Stats Display (pure formula-free metrics)
     [ObservableProperty] private string _bestWeightText = "—";
-    [ObservableProperty] private string _bestE1rmText = "—";
+    [ObservableProperty] private string _bestWeightSubText = string.Empty;
     [ObservableProperty] private string _totalVolumeText = "—";
     [ObservableProperty] private string _sessionsCountText = "0";
-    [ObservableProperty] private string _workingSetsCountText = "0";
-    [ObservableProperty] private string _trendText = "—";
+    [ObservableProperty] private string _totalSetsCountText = "0";
     [ObservableProperty] private string _surfaceModeBadge = "No Data";
     [ObservableProperty] private string _legendMinText = "0";
     [ObservableProperty] private string _legendMaxText = "—";
     [ObservableProperty] private Brush _legendBrush = Colormap.CreateLegendBrush(ColormapType.Viridis);
-    [ObservableProperty] private string _statusText = "Ready";
+    [ObservableProperty] private string _statusText = "No workouts logged yet";
     [ObservableProperty] private bool _isEmptyState = true;
-    [ObservableProperty] private string _emptyOverlayMessage = "Click '+ New' to add an exercise, or 'Import CSV' to load your workout log.";
+    [ObservableProperty] private string _emptyOverlayMessage = "Use File → Import CSV (Ctrl+I) or New Exercise (Ctrl+N) to get started.";
 
     public string UnitLabel => WeightConverter.UnitLabel(SelectedUnit);
+    public bool IsUnitLb => SelectedUnit == WeightUnit.Lb;
+    public bool IsUnitKg => SelectedUnit == WeightUnit.Kg;
 
     public MainViewModel(GymDatabase db, ExerciseRepository repo)
     {
         _db = db;
         _repo = repo;
+        _selectedSortOption = SortOptions[0];
+
+        GroupedExercises = CollectionViewSource.GetDefaultView(FilteredExercises);
+        GroupedExercises.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ExerciseItemViewModel.MuscleGroup)));
+
+        _statusResetTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _statusResetTimer.Tick += (_, _) =>
+        {
+            _statusResetTimer.Stop();
+            StatusText = _ambientStatusText;
+        };
 
         LoadInitialState();
+    }
+
+    public void RefreshAmbientStatus(bool updateIfIdle = true)
+    {
+        var summary = _repo.GetDatasetSummary();
+        if (summary.ExerciseCount == 0)
+        {
+            _ambientStatusText = "No workouts logged yet";
+        }
+        else if (summary.TotalSets == 0 || !summary.FirstDate.HasValue || !summary.LastDate.HasValue)
+        {
+            string exWord = summary.ExerciseCount == 1 ? "exercise" : "exercises";
+            _ambientStatusText = $"{summary.ExerciseCount} {exWord} · No sets logged yet";
+        }
+        else
+        {
+            string exWord = summary.ExerciseCount == 1 ? "exercise" : "exercises";
+            string setWord = summary.TotalSets == 1 ? "set" : "sets";
+            string range = summary.FirstDate.Value.Year == summary.LastDate.Value.Year && summary.FirstDate.Value.Month == summary.LastDate.Value.Month
+                ? summary.FirstDate.Value.ToString("MMM yyyy")
+                : $"{summary.FirstDate.Value:MMM yyyy} – {summary.LastDate.Value:MMM yyyy}";
+            _ambientStatusText = $"{summary.ExerciseCount} {exWord} · {summary.TotalSets:N0} {setWord} · {range}";
+        }
+
+        if (updateIfIdle && !_statusResetTimer.IsEnabled)
+            StatusText = _ambientStatusText;
+    }
+
+    public void ShowStatus(string message)
+    {
+        RefreshAmbientStatus(updateIfIdle: false);
+        StatusText = message;
+        _statusResetTimer.Stop();
+        _statusResetTimer.Start();
     }
 
     private void LoadInitialState()
@@ -104,7 +168,6 @@ public sealed partial class MainViewModel : ObservableObject
         ShowWireframe = s.ShowWireframe;
         ShowContours = s.ShowContours;
         ShowDropLines = s.ShowDropLines;
-        IncludeWarmups = s.IncludeWarmups;
         Smoothing = s.Smoothing;
         LegendBrush = Colormap.CreateLegendBrush(SelectedColormap);
         _suppressRebuild = false;
@@ -124,7 +187,6 @@ public sealed partial class MainViewModel : ObservableObject
             ShowWireframe = ShowWireframe,
             ShowContours = ShowContours,
             ShowDropLines = ShowDropLines,
-            IncludeWarmups = IncludeWarmups,
             Smoothing = Smoothing,
             LastExerciseId = SelectedExercise?.Id
         });
@@ -133,6 +195,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void RefreshExerciseList(int? selectExerciseId = null)
     {
         _allSummaries = _repo.GetExerciseSummaries();
+        RefreshAmbientStatus();
         ApplySearchFilter(selectExerciseId ?? SelectedExercise?.Id);
     }
 
@@ -145,8 +208,27 @@ public sealed partial class MainViewModel : ObservableObject
                 s.Exercise.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 s.Exercise.MuscleGroup.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
 
+        // Always group alphabetically by category, then apply user's chosen sort inside each category
+        var mode = SelectedSortOption?.Mode ?? ExerciseSortMode.Name;
+        IOrderedEnumerable<ExerciseSummary> ordered = matching
+            .OrderBy(s => s.Exercise.MuscleGroup, StringComparer.OrdinalIgnoreCase);
+
+        ordered = mode switch
+        {
+            ExerciseSortMode.MostRecent => ordered
+                .ThenByDescending(s => s.LastPerformed ?? DateOnly.MinValue)
+                .ThenBy(s => s.Exercise.Name, StringComparer.OrdinalIgnoreCase),
+            ExerciseSortMode.MostSets => ordered
+                .ThenByDescending(s => s.WorkingSetCount)
+                .ThenBy(s => s.Exercise.Name, StringComparer.OrdinalIgnoreCase),
+            ExerciseSortMode.HeaviestPr => ordered
+                .ThenByDescending(s => s.BestWeightKg)
+                .ThenBy(s => s.Exercise.Name, StringComparer.OrdinalIgnoreCase),
+            _ => ordered.ThenBy(s => s.Exercise.Name, StringComparer.OrdinalIgnoreCase)
+        };
+
         FilteredExercises.Clear();
-        foreach (var summary in matching)
+        foreach (var summary in ordered)
             FilteredExercises.Add(new ExerciseItemViewModel(summary, SelectedUnit));
 
         HasAnyExercises = _allSummaries.Count > 0;
@@ -166,8 +248,15 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnSearchQueryChanged(string value) => ApplySearchFilter();
 
+    partial void OnSelectedSortOptionChanged(ExerciseSortOption value)
+    {
+        if (!_suppressRebuild)
+            ApplySearchFilter(SelectedExercise?.Id);
+    }
+
     partial void OnSelectedExerciseChanged(ExerciseItemViewModel? value)
     {
+        if (_suppressSelectionReload) return;
         LoadSelectedExerciseSets();
         if (value != null && !_suppressRebuild)
             SaveSettings();
@@ -176,12 +265,23 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSelectedUnitChanged(WeightUnit value)
     {
         OnPropertyChanged(nameof(UnitLabel));
+        OnPropertyChanged(nameof(IsUnitLb));
+        OnPropertyChanged(nameof(IsUnitKg));
         if (_suppressRebuild) return;
-        RefreshExerciseList(SelectedExercise?.Id);
-        RefreshHistoryRows();
-        UpdateStatsDisplay();
-        ScheduleSurfaceRebuild();
-        SaveSettings();
+
+        // Defer refresh so the menu popup closes immediately with zero UI hang,
+        // and skip redundant SQLite re-query since _currentSets and _allSummaries are already in memory.
+        Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            _suppressSelectionReload = true;
+            ApplySearchFilter(SelectedExercise?.Id);
+            _suppressSelectionReload = false;
+
+            RefreshHistoryRows();
+            UpdateStatsDisplay();
+            ScheduleSurfaceRebuild();
+            SaveSettings();
+        });
     }
 
     partial void OnSelectedColormapChanged(ColormapType value)
@@ -200,7 +300,6 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnShowWireframeChanged(bool value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnShowContoursChanged(bool value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnShowDropLinesChanged(bool value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
-    partial void OnIncludeWarmupsChanged(bool value) { if (!_suppressRebuild) { UpdateStatsDisplay(); ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnHighlightRepCountChanged(int? value) { if (!_suppressRebuild) ScheduleSurfaceRebuild(); }
 
     private void LoadSelectedExerciseSets()
@@ -216,14 +315,6 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         _currentSets = _repo.GetSetsForExercise(SelectedExercise.Id);
-
-        // Pre-fill quick log from the most recent working set
-        var last = _currentSets.FirstOrDefault(s => !s.IsWarmup) ?? _currentSets.FirstOrDefault();
-        if (last != null)
-        {
-            LogWeightText = WeightConverter.ToDisplay(last.WeightKg, SelectedUnit).ToString("0.#");
-            LogRepsText = last.Reps.ToString();
-        }
 
         // Populate available rep slices for the iso-rep curve highlight
         var prevHighlight = HighlightRepCount;
@@ -257,7 +348,7 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateStatsDisplay();
         RefreshSidebarCountsOnly();
         ScheduleSurfaceRebuild(debounceMs: 60);
-        StatusText = $"Updated set ({updated.PerformedAt:yyyy-MM-dd}, {updated.Reps} reps)";
+        ShowStatus($"Updated set ({updated.PerformedAt:yyyy-MM-dd}, {updated.Reps} reps)");
     }
 
     private void RefreshSidebarCountsOnly()
@@ -282,31 +373,28 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void UpdateStatsDisplay()
     {
-        var stats = ExerciseStatsCalculator.Calculate(_currentSets, IncludeWarmups);
+        var stats = ExerciseStatsCalculator.Calculate(_currentSets);
         string u = UnitLabel;
 
-        if (stats.TotalWorkingSets == 0)
+        if (stats.TotalSets == 0)
         {
             BestWeightText = "—";
-            BestE1rmText = "—";
+            BestWeightSubText = string.Empty;
             TotalVolumeText = "—";
             SessionsCountText = "0";
-            WorkingSetsCountText = "0";
-            TrendText = "—";
+            TotalSetsCountText = "0";
             RepPrRows.Clear();
             return;
         }
 
         BestWeightText = $"{WeightConverter.ToDisplay(stats.BestWeightKg, SelectedUnit):0.#} {u}";
-        BestE1rmText = $"{WeightConverter.ToDisplay(stats.BestE1rmKg, SelectedUnit):0.#} {u}";
+        BestWeightSubText = stats.BestWeightSet != null
+            ? $"× {stats.BestWeightSet.Reps} {(stats.BestWeightSet.Reps == 1 ? "rep" : "reps")} · {stats.BestWeightSet.PerformedAt:MMM d, yy}"
+            : string.Empty;
         double vol = WeightConverter.ToDisplay(stats.TotalVolumeKg, SelectedUnit);
-        TotalVolumeText = vol >= 10000 ? $"{vol / 1000.0:0.1}k {u}" : $"{vol:0} {u}";
+        TotalVolumeText = vol >= 10000 ? $"{vol / 1000.0:0.0}k {u}" : $"{vol:0} {u}";
         SessionsCountText = stats.TotalSessions.ToString();
-        WorkingSetsCountText = stats.TotalWorkingSets.ToString();
-
-        double trendDisplay = WeightConverter.ToDisplay(stats.E1rmTrendKgPerMonth, SelectedUnit);
-        string sign = trendDisplay >= 0 ? "+" : "";
-        TrendText = stats.TotalSessions >= 2 ? $"{sign}{trendDisplay:0.1} {u}/mo" : "—";
+        TotalSetsCountText = stats.TotalSets.ToString();
 
         RepPrRows.Clear();
         foreach (var pr in stats.RepRangePrs)
@@ -341,7 +429,6 @@ public sealed partial class MainViewModel : ObservableObject
             Aggregation = SelectedAggregation,
             Smoothing = Smoothing,
             Extrapolation = SelectedExtrapolation,
-            IncludeWarmups = IncludeWarmups,
             DateFrom = dateFrom,
             DisplayUnit = SelectedUnit,
             HighlightRepCount = HighlightRepCount
@@ -379,9 +466,9 @@ public sealed partial class MainViewModel : ObservableObject
     {
         IsEmptyState = result.Mode == SurfaceMode.Empty;
         if (SelectedExercise == null)
-            EmptyOverlayMessage = "Click '+ New' to add an exercise, or 'Import CSV' to load your workout log.";
+            EmptyOverlayMessage = "Use File → Import CSV (Ctrl+I) or New Exercise (Ctrl+N) to get started.";
         else if (IsEmptyState)
-            EmptyOverlayMessage = $"No logged sets for {SelectedExercise.Name} in this range yet. Use Quick Log on the right!";
+            EmptyOverlayMessage = $"No logged sets for {SelectedExercise.Name} in this range yet. Press Ctrl+L or click Log to add sets.";
 
         SurfaceModeBadge = result.Mode switch
         {
@@ -406,75 +493,30 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
-    private void LogSet()
+    public IReadOnlyList<Exercise> GetAllExercisesOrdered() =>
+        _allSummaries
+            .Select(s => s.Exercise)
+            .OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    public ExerciseSet? GetLastSetForExercise(int exerciseId) =>
+        _repo.GetSetsForExercise(exerciseId).FirstOrDefault();
+
+    public void AddSets(int exerciseId, DateOnly date, double weightDisplayValue, int reps, int setCount, string notes)
     {
-        if (SelectedExercise == null)
+        double weightKg = WeightConverter.ToKg(weightDisplayValue, SelectedUnit);
+        var batch = Enumerable.Range(0, Math.Max(1, setCount)).Select(_ => new ExerciseSet
         {
-            StatusNotification?.Invoke("No Exercise Selected", "Please create or select an exercise first.");
-            return;
-        }
-
-        if (!double.TryParse(LogWeightText, out double weightVal) || weightVal < 0)
-        {
-            StatusNotification?.Invoke("Invalid Weight", "Enter a non-negative number for weight (use 0 for bodyweight).");
-            return;
-        }
-        if (!int.TryParse(LogRepsText, out int reps) || reps <= 0)
-        {
-            StatusNotification?.Invoke("Invalid Reps", "Enter a positive whole number for reps.");
-            return;
-        }
-        if (!int.TryParse(LogSetCountText, out int setCount) || setCount <= 0 || setCount > 50)
-        {
-            setCount = 1;
-        }
-
-        double? rpe = null;
-        if (!string.IsNullOrWhiteSpace(LogRpeText))
-        {
-            if (double.TryParse(LogRpeText, out double parsedRpe) && parsedRpe is >= 1 and <= 10)
-                rpe = parsedRpe;
-            else
-            {
-                StatusNotification?.Invoke("Invalid RPE", "RPE must be between 1 and 10.");
-                return;
-            }
-        }
-
-        double weightKg = WeightConverter.ToKg(weightVal, SelectedUnit);
-        var date = DateOnly.FromDateTime(LogDate);
-        var notes = LogNotes.Trim();
-
-        var batch = Enumerable.Range(0, setCount).Select(_ => new ExerciseSet
-        {
-            ExerciseId = SelectedExercise.Id,
+            ExerciseId = exerciseId,
             PerformedAt = date,
             Reps = reps,
             WeightKg = weightKg,
-            Rpe = rpe,
-            IsWarmup = LogIsWarmup,
             Notes = notes
         }).ToList();
 
         _repo.AddSetsBatch(batch);
-        LogNotes = string.Empty;
-        LogSetCountText = "1";
-        LoadSelectedExerciseSets();
-        RefreshSidebarCountsOnly();
-        StatusText = $"Logged {setCount}×{reps} @ {weightVal:0.#} {UnitLabel} on {date:MMM d, yyyy}";
-    }
-
-    [RelayCommand]
-    private void RepeatLastSet()
-    {
-        var last = _currentSets.FirstOrDefault(s => !s.IsWarmup) ?? _currentSets.FirstOrDefault();
-        if (last == null) return;
-        LogDate = DateTime.Today;
-        LogWeightText = WeightConverter.ToDisplay(last.WeightKg, SelectedUnit).ToString("0.#");
-        LogRepsText = last.Reps.ToString();
-        LogRpeText = last.Rpe?.ToString("0.#") ?? string.Empty;
-        LogIsWarmup = last.IsWarmup;
+        RefreshExerciseList(exerciseId);
+        ShowStatus($"Logged {batch.Count}×{reps} @ {weightDisplayValue:0.#} {UnitLabel} on {date:MMM d, yyyy}");
     }
 
     [RelayCommand]
@@ -484,7 +526,7 @@ public sealed partial class MainViewModel : ObservableObject
         _repo.DeleteSet(row.Id);
         LoadSelectedExerciseSets();
         RefreshSidebarCountsOnly();
-        StatusText = $"Deleted set ({row.DateText}, {row.Reps} reps)";
+        ShowStatus($"Deleted set ({row.DateText}, {row.Reps} reps)");
     }
 
     public void AddExercise(string name, string muscleGroup, string equipment, string notes)
@@ -494,7 +536,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (existing != null)
         {
             RefreshExerciseList(existing.Id);
-            StatusText = $"Selected existing exercise '{existing.Name}'";
+            ShowStatus($"Selected existing exercise '{existing.Name}'");
             return;
         }
 
@@ -506,7 +548,7 @@ public sealed partial class MainViewModel : ObservableObject
             Notes = notes.Trim()
         });
         RefreshExerciseList(id);
-        StatusText = $"Added exercise '{name.Trim()}'";
+        ShowStatus($"Added exercise '{name.Trim()}'");
     }
 
     private List<ExerciseItemViewModel> _selectedExercises = [];
@@ -534,18 +576,25 @@ public sealed partial class MainViewModel : ObservableObject
 
         _repo.DeleteExercises(toDelete.Select(e => e.Id));
         RefreshExerciseList();
-        StatusText = toDelete.Count == 1
+        ShowStatus(toDelete.Count == 1
             ? $"Deleted exercise '{toDelete[0].Name}'"
-            : $"Deleted {toDelete.Count} exercises.";
+            : $"Deleted {toDelete.Count} exercises.");
     }
 
     public void DeleteAllExercises()
     {
         int count = _repo.DeleteAllExercises();
         RefreshExerciseList();
-        StatusText = count > 0
+        ShowStatus(count > 0
             ? $"Deleted all {count} exercises."
-            : "No exercises to delete.";
+            : "No exercises to delete.");
+    }
+
+    [RelayCommand]
+    private void SetUnit(string unitName)
+    {
+        if (Enum.TryParse<WeightUnit>(unitName, out var unit))
+            SelectedUnit = unit;
     }
 
     [RelayCommand]
@@ -562,7 +611,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var result = CsvInterop.ImportFromCsv(filePath, _repo, SelectedUnit, SelectedExercise?.Name);
         RefreshExerciseList(SelectedExercise?.Id);
-        StatusText = $"Imported {result.SetsImported} sets ({result.ExercisesCreated} new exercises, {result.RowsSkipped} skipped).";
+        ShowStatus($"Imported {result.SetsImported} sets ({result.ExercisesCreated} new exercises, {result.RowsSkipped} skipped).");
     }
 
     public void ExportCsv(string filePath)
@@ -570,6 +619,6 @@ public sealed partial class MainViewModel : ObservableObject
         var data = _repo.GetExerciseSummaries()
             .Select(s => (s.Exercise, (IEnumerable<ExerciseSet>)_repo.GetSetsForExercise(s.Exercise.Id)));
         CsvInterop.ExportToCsv(filePath, data, SelectedUnit);
-        StatusText = $"Exported CSV backup to {System.IO.Path.GetFileName(filePath)}";
+        ShowStatus($"Exported CSV backup to {System.IO.Path.GetFileName(filePath)}");
     }
 }

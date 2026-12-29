@@ -1,5 +1,4 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using IronSurface.Core.Analytics;
 using IronSurface.Core.Models;
 
 namespace IronSurface.App.ViewModels;
@@ -37,7 +36,6 @@ public sealed class SetRowViewModel : ObservableObject
             {
                 Model.Reps = value;
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(Est1RmText));
                 _onChanged?.Invoke(Model);
             }
         }
@@ -51,35 +49,6 @@ public sealed class SetRowViewModel : ObservableObject
             if (value >= 0)
             {
                 Model.WeightKg = WeightConverter.ToKg(value, DisplayUnit);
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(Est1RmText));
-                _onChanged?.Invoke(Model);
-            }
-        }
-    }
-
-    public double? Rpe
-    {
-        get => Model.Rpe;
-        set
-        {
-            if (Model.Rpe != value)
-            {
-                Model.Rpe = value;
-                OnPropertyChanged();
-                _onChanged?.Invoke(Model);
-            }
-        }
-    }
-
-    public bool IsWarmup
-    {
-        get => Model.IsWarmup;
-        set
-        {
-            if (Model.IsWarmup != value)
-            {
-                Model.IsWarmup = value;
                 OnPropertyChanged();
                 _onChanged?.Invoke(Model);
             }
@@ -97,15 +66,6 @@ public sealed class SetRowViewModel : ObservableObject
                 OnPropertyChanged();
                 _onChanged?.Invoke(Model);
             }
-        }
-    }
-
-    public string Est1RmText
-    {
-        get
-        {
-            double w = WeightConverter.ToDisplay(Model.WeightKg, DisplayUnit);
-            return $"{E1rmCalculator.Epley(w, Model.Reps):0}";
         }
     }
 
