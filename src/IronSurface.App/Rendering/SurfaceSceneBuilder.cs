@@ -32,13 +32,13 @@ public sealed class BuiltScene
 
 public static class SurfaceSceneBuilder
 {
-    private static readonly Color GridColor = Color.FromArgb(72, 130, 152, 184);
-    private static readonly Color AxisEdgeColor = Color.FromArgb(180, 168, 188, 218);
-    private static readonly Color WireColor = Color.FromArgb(105, 14, 22, 34);
-    private static readonly Color ContourColor = Color.FromArgb(195, 245, 250, 255);
-    private static readonly Color DropLineColor = Color.FromArgb(115, 220, 232, 248);
-    private static readonly Color LabelFg = Color.FromRgb(204, 216, 234);
-    private static readonly Color TitleFg = Color.FromRgb(126, 200, 255);
+    private static readonly Color GridColor = Color.FromArgb(135, 182, 192, 206);
+    private static readonly Color AxisEdgeColor = Color.FromArgb(220, 96, 110, 128);
+    private static readonly Color WireColor = Color.FromArgb(95, 51, 65, 85);
+    private static readonly Color ContourColor = Color.FromArgb(215, 255, 255, 255);
+    private static readonly Color DropLineColor = Color.FromArgb(125, 116, 130, 148);
+    private static readonly Color LabelFg = Color.FromRgb(74, 85, 104);
+    private static readonly Color TitleFg = Color.FromRgb(0, 103, 192);
 
     public static BuiltScene Build(SurfaceResult result, SurfaceRenderOptions options)
     {
@@ -404,11 +404,11 @@ public static class SurfaceSceneBuilder
             double t = Math.Clamp((pt.WeightDisplay - mapper.MinWeight) / wSpan, 0.0, 1.0);
             var color = Colormap.Sample(options.Colormap, t);
 
-            // Bright crisp sphere with subtle highlight so logged sets stand out on the surface
+            // Crisp dark-tinted sphere with subtle colormap glow so points read clearly on bright surfaces
             var matGroup = new MaterialGroup();
-            matGroup.Children.Add(new DiffuseMaterial(new SolidColorBrush(Colors.White)));
-            matGroup.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromArgb(145, color.R, color.G, color.B))));
-            matGroup.Children.Add(new SpecularMaterial(new SolidColorBrush(Colors.White), 50));
+            matGroup.Children.Add(new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(36, 46, 62))));
+            matGroup.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromArgb(95, color.R, color.G, color.B))));
+            matGroup.Children.Add(new SpecularMaterial(new SolidColorBrush(Colors.White), 60));
             matGroup.Freeze();
 
             var model = new GeometryModel3D(ToWpfMesh(mb), matGroup);
