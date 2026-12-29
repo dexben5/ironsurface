@@ -1,0 +1,64 @@
+<Window x:Class="IronSurface.App.Views.NewExerciseDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Add Exercise"
+        Width="380" Height="340"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{StaticResource BgSurface}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="New Exercise" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,14" />
+
+        <StackPanel Grid.Row="1" VerticalAlignment="Top">
+            <TextBlock Text="Exercise Name" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,4" />
+            <TextBox x:Name="NameBox" Margin="0,0,0,12" />
+
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="Muscle Group" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,4" />
+                    <ComboBox x:Name="MuscleGroupBox">
+                        <ComboBoxItem Content="Chest" IsSelected="True" />
+                        <ComboBoxItem Content="Back" />
+                        <ComboBoxItem Content="Legs" />
+                        <ComboBoxItem Content="Shoulders" />
+                        <ComboBoxItem Content="Arms" />
+                        <ComboBoxItem Content="Core" />
+                        <ComboBoxItem Content="Other" />
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="Equipment" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,4" />
+                    <ComboBox x:Name="EquipmentBox">
+                        <ComboBoxItem Content="Barbell" IsSelected="True" />
+                        <ComboBoxItem Content="Dumbbell" />
+                        <ComboBoxItem Content="Machine" />
+                        <ComboBoxItem Content="Cable" />
+                        <ComboBoxItem Content="Bodyweight" />
+                        <ComboBoxItem Content="Kettlebell" />
+                    </ComboBox>
+                </StackPanel>
+            </Grid>
+
+            <TextBlock Text="Notes (optional)" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,4" />
+            <TextBox x:Name="NotesBox" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button Content="Cancel" Style="{StaticResource DarkButton}" Width="86" Margin="0,0,8,0" IsCancel="True" />
+            <Button Content="Add Exercise" Style="{StaticResource AccentButton}" Width="116" IsDefault="True" Click="OnAddClick" />
+        </StackPanel>
+    </Grid>
+</Window>
