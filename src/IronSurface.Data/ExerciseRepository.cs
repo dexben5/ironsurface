@@ -10,6 +10,12 @@ public sealed record ExerciseSummary(
     double BestWeightKg,
     DateOnly? LastPerformed);
 
+public sealed record DatasetSummary(
+    int ExerciseCount,
+    int TotalSets,
+    DateOnly? FirstDate,
+    DateOnly? LastDate);
+
 public sealed class ExerciseRepository
 {
     private readonly GymDatabase _db;
@@ -25,8 +31,8 @@ public sealed class ExerciseRepository
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT e.Id, e.Name, e.MuscleGroup, e.Equipment, e.Notes, e.CreatedAt,
-                   COUNT(CASE WHEN s.IsWarmup = 0 THEN 1 END) AS SetCount,
-                   COALESCE(MAX(CASE WHEN s.IsWarmup = 0 THEN s.WeightKg END), 0) AS BestWeightKg,
+                   COUNT(s.Id) AS SetCount,
+                   COALESCE(MAX(s.WeightKg), 0) AS BestWeightKg,
                    MAX(s.PerformedAt) AS LastDate
             FROM Exercises e
             LEFT JOIN ExerciseSets s ON s.ExerciseId = e.Id
@@ -60,6 +66,31 @@ public sealed class ExerciseRepository
         }
 
         return list;
+    }
+
+    public DatasetSummary GetDatasetSummary()
+    {
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT (SELECT COUNT(*) FROM Exercises),
+                   COUNT(*),
+                   MIN(PerformedAt),
+                   MAX(PerformedAt)
+            FROM ExerciseSets;
+            """;
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read())
+            return new DatasetSummary(0, 0, null, null);
+
+        DateOnly? first = reader.IsDBNull(2)
+            ? null
+            : DateOnly.ParseExact(reader.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        DateOnly? last = reader.IsDBNull(3)
+            ? null
+            : DateOnly.ParseExact(reader.GetString(3), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        return new DatasetSummary(reader.GetInt32(0), reader.GetInt32(1), first, last);
     }
 
     public Exercise? GetExerciseByName(string name)
@@ -159,7 +190,7 @@ public sealed class ExerciseRepository
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, ExerciseId, PerformedAt, Reps, WeightKg, Rpe, IsWarmup, Notes, CreatedAt
+            SELECT Id, ExerciseId, PerformedAt, Reps, WeightKg, Notes, CreatedAt
             FROM ExerciseSets
             WHERE ExerciseId = $id
             ORDER BY PerformedAt DESC, Id DESC;
@@ -177,10 +208,8 @@ public sealed class ExerciseRepository
                 PerformedAt = DateOnly.ParseExact(reader.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture),
                 Reps = reader.GetInt32(3),
                 WeightKg = reader.GetDouble(4),
-                Rpe = reader.IsDBNull(5) ? null : reader.GetDouble(5),
-                IsWarmup = reader.GetInt32(6) != 0,
-                Notes = reader.GetString(7),
-                CreatedAt = ParseDateTime(reader.GetString(8))
+                Notes = reader.GetString(5),
+                CreatedAt = ParseDateTime(reader.GetString(6))
             });
         }
         return list;
@@ -191,8 +220,8 @@ public sealed class ExerciseRepository
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO ExerciseSets (ExerciseId, PerformedAt, Reps, WeightKg, Rpe, IsWarmup, Notes, CreatedAt)
-            VALUES ($eid, $date, $reps, $weight, $rpe, $warmup, $notes, $created);
+            INSERT INTO ExerciseSets (ExerciseId, PerformedAt, Reps, WeightKg, Notes, CreatedAt)
+            VALUES ($eid, $date, $reps, $weight, $notes, $created);
             SELECT last_insert_rowid();
             """;
         BindSet(cmd, set);
@@ -208,16 +237,14 @@ public sealed class ExerciseRepository
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = """
-            INSERT INTO ExerciseSets (ExerciseId, PerformedAt, Reps, WeightKg, Rpe, IsWarmup, Notes, CreatedAt)
-            VALUES ($eid, $date, $reps, $weight, $rpe, $warmup, $notes, $created);
+            INSERT INTO ExerciseSets (ExerciseId, PerformedAt, Reps, WeightKg, Notes, CreatedAt)
+            VALUES ($eid, $date, $reps, $weight, $notes, $created);
             """;
 
         var pEid = cmd.Parameters.Add("$eid", SqliteType.Integer);
         var pDate = cmd.Parameters.Add("$date", SqliteType.Text);
         var pReps = cmd.Parameters.Add("$reps", SqliteType.Integer);
         var pWeight = cmd.Parameters.Add("$weight", SqliteType.Real);
-        var pRpe = cmd.Parameters.Add("$rpe", SqliteType.Real);
-        var pWarmup = cmd.Parameters.Add("$warmup", SqliteType.Integer);
         var pNotes = cmd.Parameters.Add("$notes", SqliteType.Text);
         var pCreated = cmd.Parameters.Add("$created", SqliteType.Text);
 
@@ -227,8 +254,6 @@ public sealed class ExerciseRepository
             pDate.Value = set.PerformedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             pReps.Value = set.Reps;
             pWeight.Value = set.WeightKg;
-            pRpe.Value = set.Rpe.HasValue ? set.Rpe.Value : DBNull.Value;
-            pWarmup.Value = set.IsWarmup ? 1 : 0;
             pNotes.Value = set.Notes ?? string.Empty;
             pCreated.Value = set.CreatedAt.ToString("O", CultureInfo.InvariantCulture);
             cmd.ExecuteNonQuery();
@@ -243,8 +268,7 @@ public sealed class ExerciseRepository
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             UPDATE ExerciseSets
-            SET PerformedAt = $date, Reps = $reps, WeightKg = $weight, Rpe = $rpe,
-                IsWarmup = $warmup, Notes = $notes
+            SET PerformedAt = $date, Reps = $reps, WeightKg = $weight, Notes = $notes
             WHERE Id = $id;
             """;
         cmd.Parameters.AddWithValue("$id", set.Id);
@@ -288,8 +312,6 @@ public sealed class ExerciseRepository
             settings.ShowContours = showCon;
         if (dict.TryGetValue(nameof(AppSettings.ShowDropLines), out var sd) && bool.TryParse(sd, out var showDrop))
             settings.ShowDropLines = showDrop;
-        if (dict.TryGetValue(nameof(AppSettings.IncludeWarmups), out var iw) && bool.TryParse(iw, out var incWarm))
-            settings.IncludeWarmups = incWarm;
         if (dict.TryGetValue(nameof(AppSettings.Smoothing), out var sm) &&
             double.TryParse(sm, NumberStyles.Float, CultureInfo.InvariantCulture, out var smooth))
             settings.Smoothing = Math.Clamp(smooth, 0, 1);
@@ -311,7 +333,6 @@ public sealed class ExerciseRepository
             [nameof(AppSettings.ShowWireframe)] = settings.ShowWireframe.ToString(),
             [nameof(AppSettings.ShowContours)] = settings.ShowContours.ToString(),
             [nameof(AppSettings.ShowDropLines)] = settings.ShowDropLines.ToString(),
-            [nameof(AppSettings.IncludeWarmups)] = settings.IncludeWarmups.ToString(),
             [nameof(AppSettings.Smoothing)] = settings.Smoothing.ToString("0.####", CultureInfo.InvariantCulture),
             [nameof(AppSettings.LastExerciseId)] = settings.LastExerciseId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty
         };
@@ -341,8 +362,6 @@ public sealed class ExerciseRepository
         cmd.Parameters.AddWithValue("$date", set.PerformedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         cmd.Parameters.AddWithValue("$reps", set.Reps);
         cmd.Parameters.AddWithValue("$weight", set.WeightKg);
-        cmd.Parameters.AddWithValue("$rpe", set.Rpe.HasValue ? set.Rpe.Value : DBNull.Value);
-        cmd.Parameters.AddWithValue("$warmup", set.IsWarmup ? 1 : 0);
         cmd.Parameters.AddWithValue("$notes", set.Notes ?? string.Empty);
         cmd.Parameters.AddWithValue("$created", set.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
     }

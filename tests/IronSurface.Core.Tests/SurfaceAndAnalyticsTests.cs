@@ -138,23 +138,6 @@ public class SurfaceAndAnalyticsTests
     }
 
     [Fact]
-    public void WarmupsExcludedByDefault()
-    {
-        var day = new DateOnly(2026, 3, 1);
-        var sets = new[]
-        {
-            new ExerciseSet { PerformedAt = day, Reps = 5, WeightKg = 40, IsWarmup = true },
-            new ExerciseSet { PerformedAt = day, Reps = 5, WeightKg = 100, IsWarmup = false }
-        };
-
-        var excluded = SetAggregator.Aggregate(sets, new SurfaceOptions { IncludeWarmups = false, DisplayUnit = WeightUnit.Kg });
-        var included = SetAggregator.Aggregate(sets, new SurfaceOptions { IncludeWarmups = true, DisplayUnit = WeightUnit.Kg, Aggregation = SurfaceAggregation.AverageWeight });
-
-        Assert.Equal(100, excluded[0].WeightDisplay, 3);
-        Assert.Equal(70, included[0].WeightDisplay, 3);
-    }
-
-    [Fact]
     public void ContoursAndIsoRepSliceGenerated()
     {
         var sets = MakeGridSets();
@@ -173,17 +156,13 @@ public class SurfaceAndAnalyticsTests
     }
 
     [Fact]
-    public void E1rmAndStatsCalculator_WorkCorrectly()
+    public void StatsCalculator_WorksCorrectly()
     {
-        Assert.Equal(100, E1rmCalculator.Epley(100, 1), 3);
-        Assert.Equal(100 * (1 + 5.0 / 30.0), E1rmCalculator.Epley(100, 5), 3);
-        Assert.Equal(100, E1rmCalculator.Brzycki(100, 1), 3);
-
         var stats = ExerciseStatsCalculator.Calculate(MakeGridSets());
-        Assert.Equal(20, stats.TotalWorkingSets);
+        Assert.Equal(20, stats.TotalSets);
         Assert.Equal(5, stats.TotalSessions);
-        Assert.True(stats.BestE1rmKg > 0);
-        Assert.True(stats.E1rmTrendKgPerMonth > 0);
+        Assert.True(stats.BestWeightKg > 0);
+        Assert.True(stats.TotalVolumeKg > 0);
         Assert.Equal(4, stats.RepRangePrs.Count);
     }
 

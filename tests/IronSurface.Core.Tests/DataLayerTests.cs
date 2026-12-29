@@ -30,7 +30,6 @@ public class DataLayerTests
                 PerformedAt = new DateOnly(2026, 4, 10),
                 Reps = 8,
                 WeightKg = 36.28,
-                Rpe = 8.5,
                 Notes = "Felt strong"
             });
 
@@ -123,7 +122,7 @@ public class DataLayerTests
             Assert.Equal(SurfaceMode.Line, pullUpSurface.Mode);
             Assert.Equal(2, pullUpSurface.DataPoints.Count);
             var pullUpStats = ExerciseStatsCalculator.Calculate(pullUpSets);
-            Assert.Equal(2, pullUpStats.TotalWorkingSets);
+            Assert.Equal(2, pullUpStats.TotalSets);
 
             // Round-trip export/import preserves units accurately
             var exportData = repo.GetExerciseSummaries()
@@ -157,6 +156,10 @@ public class DataLayerTests
             repo.AddSet(new ExerciseSet { ExerciseId = id2, Reps = 8, WeightKg = 40 });
             repo.AddSet(new ExerciseSet { ExerciseId = id3, Reps = 10, WeightKg = 100 });
 
+            var summary = repo.GetDatasetSummary();
+            Assert.Equal(3, summary.ExerciseCount);
+            Assert.Equal(3, summary.TotalSets);
+
             repo.DeleteExercises([id1, id2]);
             var remaining = repo.GetExerciseSummaries();
             Assert.Single(remaining);
@@ -165,6 +168,7 @@ public class DataLayerTests
             int deleted = repo.DeleteAllExercises();
             Assert.Equal(1, deleted);
             Assert.Empty(repo.GetExerciseSummaries());
+            Assert.Equal(0, repo.GetDatasetSummary().ExerciseCount);
         }
         finally
         {

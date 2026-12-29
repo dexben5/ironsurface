@@ -7,7 +7,6 @@ public sealed record SurfaceOptions
     public int GridX { get; init; } = 64;
     public int GridY { get; init; } = 48;
     public ExtrapolationMode Extrapolation { get; init; } = ExtrapolationMode.ConfidenceFade;
-    public bool IncludeWarmups { get; init; } = false;
     public DateOnly? DateFrom { get; init; }
     public DateOnly? DateTo { get; init; }
     public int? MinReps { get; init; }

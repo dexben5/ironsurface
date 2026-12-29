@@ -14,7 +14,7 @@ public static class CsvInterop
         WeightUnit unit)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Date,Exercise,MuscleGroup,Reps,Weight,Unit,RPE,IsWarmup,Notes");
+        sb.AppendLine("Date,Exercise,MuscleGroup,Reps,Weight,Unit,Notes");
 
         string unitLabel = WeightConverter.UnitLabel(unit);
         foreach (var (exercise, sets) in data)
@@ -28,8 +28,6 @@ public static class CsvInterop
                 sb.Append(s.Reps.ToString(CultureInfo.InvariantCulture)).Append(',');
                 sb.Append(displayWeight.ToString("0.##", CultureInfo.InvariantCulture)).Append(',');
                 sb.Append(unitLabel).Append(',');
-                sb.Append(s.Rpe?.ToString("0.#", CultureInfo.InvariantCulture) ?? string.Empty).Append(',');
-                sb.Append(s.IsWarmup ? "true" : "false").Append(',');
                 sb.AppendLine(Escape(s.Notes));
             }
         }
@@ -54,8 +52,6 @@ public static class CsvInterop
         int idxReps = FindColumn(headers, "reps", "rep");
         int idxWeight = FindColumn(headers, "weight", "weight_kg", "weight_lbs", "weight (kg)", "weight (lb)", "weight (kgs)", "weight (lbs)");
         int idxUnit = FindColumn(headers, "weight unit", "weight_unit", "weightunit", "unit", "units");
-        int idxRpe = FindColumn(headers, "rpe");
-        int idxWarmup = FindColumn(headers, "iswarmup", "is_warmup", "warmup", "set order", "set_type");
         int idxNotes = FindColumn(headers, "notes", "note", "comment");
 
         if (idxDate < 0 || idxReps < 0 || idxWeight < 0)
@@ -127,23 +123,12 @@ public static class CsvInterop
                 else if (u is "lb" or "lbs" or "pound" or "pounds") rowUnit = WeightUnit.Lb;
             }
 
-            double? rpe = null;
-            if (double.TryParse(GetCol(cols, idxRpe), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedRpe))
-                rpe = parsedRpe;
-
-            bool isWarmup = false;
-            var warmupRaw = GetCol(cols, idxWarmup)?.Trim().ToLowerInvariant();
-            if (warmupRaw is "true" or "1" or "yes" or "w" or "warmup" or "warm-up")
-                isWarmup = true;
-
             pendingSets.Add(new ExerciseSet
             {
                 ExerciseId = exerciseId,
                 PerformedAt = date,
                 Reps = reps,
                 WeightKg = WeightConverter.ToKg(weightVal, rowUnit),
-                Rpe = rpe,
-                IsWarmup = isWarmup,
                 Notes = GetCol(cols, idxNotes)?.Trim() ?? string.Empty
             });
         }

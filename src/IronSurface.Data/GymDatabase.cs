@@ -60,8 +60,6 @@ public sealed class GymDatabase
                 PerformedAt TEXT NOT NULL,
                 Reps INTEGER NOT NULL,
                 WeightKg REAL NOT NULL,
-                Rpe REAL NULL,
-                IsWarmup INTEGER NOT NULL DEFAULT 0,
                 Notes TEXT NOT NULL DEFAULT '',
                 CreatedAt TEXT NOT NULL,
                 FOREIGN KEY (ExerciseId) REFERENCES Exercises(Id) ON DELETE CASCADE

@@ -11,7 +11,6 @@ public static class SetAggregator
         var filtered = rawSets.Where(s =>
             s.Reps > 0 &&
             s.WeightKg >= 0 &&
-            (options.IncludeWarmups || !s.IsWarmup) &&
             (!options.DateFrom.HasValue || s.PerformedAt >= options.DateFrom.Value) &&
             (!options.DateTo.HasValue || s.PerformedAt <= options.DateTo.Value) &&
             (!options.MinReps.HasValue || s.Reps >= options.MinReps.Value) &&
@@ -36,10 +35,9 @@ public static class SetAggregator
                 ? items.Max(s => s.WeightKg)
                 : items.Average(s => s.WeightKg);
 
-            // Pick the representative set (heaviest working set) for hover tooltip details
+            // Pick the representative set (heaviest set) for hover tooltip details
             var repSet = items
                 .OrderByDescending(s => s.WeightKg)
-                .ThenByDescending(s => s.Rpe ?? -1)
                 .First();
 
             result.Add(new DataPoint3D(

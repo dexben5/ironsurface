@@ -10,7 +10,6 @@ public sealed class AppSettings
     public bool ShowWireframe { get; set; } = false;
     public bool ShowContours { get; set; } = true;
     public bool ShowDropLines { get; set; } = true;
-    public bool IncludeWarmups { get; set; } = false;
     public double Smoothing { get; set; } = 0.25;
     public int? LastExerciseId { get; set; }
 }
