@@ -18,7 +18,8 @@ public sealed record SurfaceRenderOptions(
     bool ShowPoints,
     bool ShowWireframe,
     bool ShowContours,
-    bool ShowDropLines);
+    bool ShowDropLines,
+    bool IsDarkMode);
 
 public sealed class BuiltScene
 {
@@ -27,38 +28,70 @@ public sealed class BuiltScene
     public Model3DGroup CageGroup { get; } = new();
     public List<BillboardTextVisual3D> Labels { get; } = new();
     public Dictionary<GeometryModel3D, DataPoint3D> PointHitMap { get; } = new();
+    public GeometryModel3D? SurfaceMeshModel { get; set; }
     public CoordinateMapper? Mapper { get; init; }
 }
 
 public static class SurfaceSceneBuilder
 {
-    private static readonly Color GridColor = Color.FromArgb(135, 182, 192, 206);
-    private static readonly Color AxisEdgeColor = Color.FromArgb(220, 96, 110, 128);
-    private static readonly Color WireColor = Color.FromArgb(95, 51, 65, 85);
-    private static readonly Color ContourColor = Color.FromArgb(215, 255, 255, 255);
-    private static readonly Color DropLineColor = Color.FromArgb(125, 116, 130, 148);
-    private static readonly Color LabelFg = Color.FromRgb(74, 85, 104);
-    private static readonly Color TitleFg = Color.FromRgb(0, 103, 192);
+    private readonly record struct ScenePalette(
+        Color GridColor,
+        Color AxisEdgeColor,
+        Color WireColor,
+        Color ContourColor,
+        Color DropLineColor,
+        Color LabelFg,
+        Color TitleFg,
+        Color PointCoreColor,
+        byte PointGlowAlpha,
+        Color CrosshairColor);
+
+    private static readonly ScenePalette LightPalette = new(
+        GridColor: Color.FromArgb(135, 182, 192, 206),
+        AxisEdgeColor: Color.FromArgb(220, 96, 110, 128),
+        WireColor: Color.FromArgb(95, 51, 65, 85),
+        ContourColor: Color.FromArgb(215, 255, 255, 255),
+        DropLineColor: Color.FromArgb(125, 116, 130, 148),
+        LabelFg: Color.FromRgb(74, 85, 104),
+        TitleFg: Color.FromRgb(0, 103, 192),
+        PointCoreColor: Color.FromRgb(36, 46, 62),
+        PointGlowAlpha: 95,
+        CrosshairColor: Color.FromRgb(0, 103, 192));
+
+    private static readonly ScenePalette DarkPalette = new(
+        GridColor: Color.FromArgb(115, 76, 92, 116),
+        AxisEdgeColor: Color.FromArgb(220, 134, 152, 178),
+        WireColor: Color.FromArgb(85, 226, 232, 240),
+        ContourColor: Color.FromArgb(205, 255, 255, 255),
+        DropLineColor: Color.FromArgb(115, 110, 130, 156),
+        LabelFg: Color.FromRgb(186, 198, 214),
+        TitleFg: Color.FromRgb(96, 205, 255),
+        PointCoreColor: Color.FromRgb(236, 242, 250),
+        PointGlowAlpha: 130,
+        CrosshairColor: Color.FromRgb(96, 205, 255));
+
+    private static ScenePalette GetPalette(bool isDarkMode) => isDarkMode ? DarkPalette : LightPalette;
 
     public static BuiltScene Build(SurfaceResult result, SurfaceRenderOptions options)
     {
+        var palette = GetPalette(options.IsDarkMode);
         if (result.Mode == SurfaceMode.Empty)
-            return BuildEmptyScene();
+            return BuildEmptyScene(palette);
 
         var mapper = new CoordinateMapper(result);
         var scene = new BuiltScene { Mapper = mapper };
 
-        BuildAxisCage(scene, mapper, options.DisplayUnit);
+        BuildAxisCage(scene, mapper, options.DisplayUnit, palette);
 
         if (result.Mode is SurfaceMode.Surface or SurfaceMode.Ribbon)
         {
             BuildSurfaceMesh(scene, result, mapper, options);
 
             if (options.ShowWireframe)
-                BuildWireframe(scene, result, mapper, options);
+                BuildWireframe(scene, result, mapper, options, palette);
 
             if (options.ShowContours && result.Contours.Count > 0)
-                BuildContours(scene, result, mapper);
+                BuildContours(scene, result, mapper, palette);
 
             if (result.IsoRepCurve.Count >= 2)
                 BuildIsoRepSlice(scene, result, mapper);
@@ -74,15 +107,62 @@ public static class SurfaceSceneBuilder
         }
 
         if (options.ShowDropLines)
-            BuildDropLines(scene, result, mapper);
+            BuildDropLines(scene, result, mapper, palette);
 
         if (options.ShowPoints)
-            BuildDataPoints(scene, result, mapper, options);
+            BuildDataPoints(scene, result, mapper, options, palette);
 
         return scene;
     }
 
-    private static BuiltScene BuildEmptyScene()
+    /// <summary>
+    /// Builds a lightweight 3D crosshair + axis-projection drop lines at a probed surface coordinate.
+    /// </summary>
+    public static Model3DGroup BuildCrosshair(Point3D surfacePt, bool isDarkMode)
+    {
+        var palette = GetPalette(isDarkMode);
+        var group = new Model3DGroup();
+        var mb = new MeshBuilder(false, false);
+
+        double x = Math.Clamp(surfacePt.X, 0, CoordinateMapper.SizeX);
+        double y = Math.Clamp(surfacePt.Y, 0, CoordinateMapper.SizeY);
+        double z = Math.Clamp(surfacePt.Z, 0, CoordinateMapper.SizeZ);
+        double zLift = z + 0.04;
+
+        // Vertical drop line to floor
+        if (z > 0.02)
+            mb.AddCylinder(new Vector3((float)x, (float)y, 0f), new Vector3((float)x, (float)y, (float)z), 0.024f, 6);
+
+        // Floor projection lines connecting directly to Date (X) and Reps (Y) axes
+        mb.AddCylinder(new Vector3((float)x, 0f, 0.01f), new Vector3((float)x, (float)y, 0.01f), 0.022f, 5);
+        mb.AddCylinder(new Vector3(0f, (float)y, 0.01f), new Vector3((float)x, (float)y, 0.01f), 0.022f, 5);
+
+        // Subtle back-wall Z reference ticks
+        mb.AddCylinder(new Vector3(0f, (float)CoordinateMapper.SizeY, (float)z), new Vector3(0.32f, (float)CoordinateMapper.SizeY, (float)z), 0.028f, 5);
+
+        // Crisp + crosshair resting just above the surface
+        const double arm = 0.52;
+        double x0 = Math.Max(0, x - arm);
+        double x1 = Math.Min(CoordinateMapper.SizeX, x + arm);
+        double y0 = Math.Max(0, y - arm);
+        double y1 = Math.Min(CoordinateMapper.SizeY, y + arm);
+        mb.AddCylinder(new Vector3((float)x0, (float)y, (float)zLift), new Vector3((float)x1, (float)y, (float)zLift), 0.026f, 6);
+        mb.AddCylinder(new Vector3((float)x, (float)y0, (float)zLift), new Vector3((float)x, (float)y1, (float)zLift), 0.026f, 6);
+
+        // Center marker sphere right on the surface
+        mb.AddSphere(new Vector3((float)x, (float)y, (float)zLift), 0.115f, 12, 8);
+
+        var mat = new MaterialGroup();
+        mat.Children.Add(new DiffuseMaterial(new SolidColorBrush(palette.CrosshairColor)));
+        mat.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromArgb(180, palette.CrosshairColor.R, palette.CrosshairColor.G, palette.CrosshairColor.B))));
+        mat.Freeze();
+
+        group.Children.Add(new GeometryModel3D(ToWpfMesh(mb), mat));
+        group.Freeze();
+        return group;
+    }
+
+    private static BuiltScene BuildEmptyScene(ScenePalette palette)
     {
         var scene = new BuiltScene();
         double sx = CoordinateMapper.SizeX;
@@ -101,14 +181,14 @@ public static class SurfaceSceneBuilder
             lines.AddBox(new Vector3((float)(sx / 2), (float)y, 0f), (float)sx, 0.02f, 0.02f);
         }
 
-        var gridMat = new DiffuseMaterial(new SolidColorBrush(GridColor));
+        var gridMat = new DiffuseMaterial(new SolidColorBrush(palette.GridColor));
         gridMat.Freeze();
         scene.CageGroup.Children.Add(new GeometryModel3D(ToWpfMesh(lines), gridMat));
 
-        AddAxesEdges(scene, sx, sy, sz);
-        AddTitleLabel(scene, new Point3D(sx * 0.5, -1.15, 0), "Date (X) →");
-        AddTitleLabel(scene, new Point3D(-1.25, sy * 0.5, 0), "Reps (Y) ↗");
-        AddTitleLabel(scene, new Point3D(-1.1, -0.5, sz * 0.55), "Weight (Z) ↑");
+        AddAxesEdges(scene, sx, sy, sz, palette);
+        AddTitleLabel(scene, new Point3D(sx * 0.5, -1.15, 0), "Date (X) →", palette);
+        AddTitleLabel(scene, new Point3D(-1.25, sy * 0.5, 0), "Reps (Y) ↗", palette);
+        AddTitleLabel(scene, new Point3D(-0.25, sy + 0.25, sz + 0.65), "Weight (Z) ↑", palette);
         return scene;
     }
 
@@ -220,7 +300,9 @@ public static class SurfaceSceneBuilder
         backMatGroup.Children.Add(new DiffuseMaterial(imageBrush));
         backMatGroup.Freeze();
 
-        scene.SurfaceGroup.Children.Add(new GeometryModel3D(mesh, materialGroup) { BackMaterial = backMatGroup });
+        var surfaceModel = new GeometryModel3D(mesh, materialGroup) { BackMaterial = backMatGroup };
+        scene.SurfaceMeshModel = surfaceModel;
+        scene.SurfaceGroup.Children.Add(surfaceModel);
     }
 
     private static WriteableBitmap BuildSurfaceTexture(
@@ -291,7 +373,8 @@ public static class SurfaceSceneBuilder
         BuiltScene scene,
         SurfaceResult result,
         CoordinateMapper mapper,
-        SurfaceRenderOptions options)
+        SurfaceRenderOptions options,
+        ScenePalette palette)
     {
         var mb = new MeshBuilder(false, false);
         int gx = result.GridX;
@@ -320,12 +403,12 @@ public static class SurfaceSceneBuilder
             for (int i = 0; i < gx - 1; i++)
                 AddSeg(i, j, i + 1, j);
 
-        var mat = new DiffuseMaterial(new SolidColorBrush(WireColor));
+        var mat = new DiffuseMaterial(new SolidColorBrush(palette.WireColor));
         mat.Freeze();
         scene.SurfaceGroup.Children.Add(new GeometryModel3D(ToWpfMesh(mb), mat));
     }
 
-    private static void BuildContours(BuiltScene scene, SurfaceResult result, CoordinateMapper mapper)
+    private static void BuildContours(BuiltScene scene, SurfaceResult result, CoordinateMapper mapper, ScenePalette palette)
     {
         var mb = new MeshBuilder(false, false);
         const double lift = 0.024;
@@ -340,7 +423,7 @@ public static class SurfaceSceneBuilder
             mb.AddCylinder(V(p1), V(p2), radius, 5);
         }
 
-        var mat = new EmissiveMaterial(new SolidColorBrush(ContourColor));
+        var mat = new EmissiveMaterial(new SolidColorBrush(palette.ContourColor));
         mat.Freeze();
         scene.SurfaceGroup.Children.Add(new GeometryModel3D(ToWpfMesh(mb), mat));
     }
@@ -367,7 +450,7 @@ public static class SurfaceSceneBuilder
         scene.SurfaceGroup.Children.Add(new GeometryModel3D(ToWpfMesh(mb), mat));
     }
 
-    private static void BuildDropLines(BuiltScene scene, SurfaceResult result, CoordinateMapper mapper)
+    private static void BuildDropLines(BuiltScene scene, SurfaceResult result, CoordinateMapper mapper, ScenePalette palette)
     {
         var mb = new MeshBuilder(false, false);
         const float radius = 0.014f;
@@ -380,7 +463,7 @@ public static class SurfaceSceneBuilder
                 mb.AddCylinder(V(bottom), V(top), radius, 4);
         }
 
-        var mat = new DiffuseMaterial(new SolidColorBrush(DropLineColor));
+        var mat = new DiffuseMaterial(new SolidColorBrush(palette.DropLineColor));
         mat.Freeze();
         scene.PointsGroup.Children.Add(new GeometryModel3D(ToWpfMesh(mb), mat));
     }
@@ -389,7 +472,8 @@ public static class SurfaceSceneBuilder
         BuiltScene scene,
         SurfaceResult result,
         CoordinateMapper mapper,
-        SurfaceRenderOptions options)
+        SurfaceRenderOptions options,
+        ScenePalette palette)
     {
         double wSpan = Math.Max(1.0, mapper.MaxWeight - mapper.MinWeight);
         float radius = result.DataPoints.Count > 120 ? 0.115f : result.DataPoints.Count > 50 ? 0.14f : 0.175f;
@@ -403,10 +487,10 @@ public static class SurfaceSceneBuilder
             double t = Math.Clamp((pt.WeightDisplay - mapper.MinWeight) / wSpan, 0.0, 1.0);
             var color = Colormap.Sample(options.Colormap, t);
 
-            // Crisp dark-tinted sphere with subtle colormap glow so points read clearly on bright surfaces
+            // Crisp contrast-tuned sphere with subtle colormap glow so points read clearly in both themes
             var matGroup = new MaterialGroup();
-            matGroup.Children.Add(new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(36, 46, 62))));
-            matGroup.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromArgb(95, color.R, color.G, color.B))));
+            matGroup.Children.Add(new DiffuseMaterial(new SolidColorBrush(palette.PointCoreColor)));
+            matGroup.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromArgb(palette.PointGlowAlpha, color.R, color.G, color.B))));
             matGroup.Children.Add(new SpecularMaterial(new SolidColorBrush(Colors.White), 60));
             matGroup.Freeze();
 
@@ -416,7 +500,7 @@ public static class SurfaceSceneBuilder
         }
     }
 
-    private static void BuildAxisCage(BuiltScene scene, CoordinateMapper mapper, WeightUnit unit)
+    private static void BuildAxisCage(BuiltScene scene, CoordinateMapper mapper, WeightUnit unit, ScenePalette palette)
     {
         double sx = CoordinateMapper.SizeX;
         double sy = CoordinateMapper.SizeY;
@@ -440,7 +524,7 @@ public static class SurfaceSceneBuilder
             string text = (mapper.MaxDay - mapper.MinDay) > 200
                 ? date.ToString("MMM yy")
                 : date.ToString("MMM d");
-            AddTickLabel(scene, new Point3D(x, -0.52, -0.1), text);
+            AddTickLabel(scene, new Point3D(x, -0.52, -0.1), text, palette);
         }
 
         // Y (Reps) ticks — nice integer ticks
@@ -452,7 +536,7 @@ public static class SurfaceSceneBuilder
             double y = mapper.MapY(r);
             gridLines.AddBox(new Vector3((float)(sx * 0.5), (float)y, 0f), (float)sx, thin, thin);
             gridLines.AddBox(new Vector3(0f, (float)y, (float)(sz * 0.5)), thin, thin, (float)sz);
-            AddTickLabel(scene, new Point3D(-0.55, y, -0.1), $"{r}");
+            AddTickLabel(scene, new Point3D(-0.55, y, -0.1), $"{r}", palette);
         }
 
         // Z (Weight) ticks — nice rounded step
@@ -462,23 +546,24 @@ public static class SurfaceSceneBuilder
         {
             double z = mapper.MapZ(w);
             gridLines.AddBox(new Vector3((float)(sx * 0.5), (float)sy, (float)z), (float)sx, thin, thin);
-            gridLines.AddBox(new Vector3(0f, (float)(sy * 0.5), (float)z), thin, (float)sy, thin);
-            AddTickLabel(scene, new Point3D(-0.78, sy + 0.25, z), $"{w:0}");
+            gridLines.AddBox(new Vector3(0f, (float)sy * 0.5f, (float)z), thin, (float)sy, thin);
+            AddTickLabel(scene, new Point3D(-0.78, sy + 0.25, z), $"{w:0}", palette);
         }
 
-        var gridMat = new DiffuseMaterial(new SolidColorBrush(GridColor));
+        var gridMat = new DiffuseMaterial(new SolidColorBrush(palette.GridColor));
         gridMat.Freeze();
         scene.CageGroup.Children.Add(new GeometryModel3D(ToWpfMesh(gridLines), gridMat));
 
-        AddAxesEdges(scene, sx, sy, sz);
+        AddAxesEdges(scene, sx, sy, sz, palette);
 
         string unitLabel = WeightConverter.UnitLabel(unit);
-        AddTitleLabel(scene, new Point3D(sx * 0.5, -1.25, -0.2), "DATE (X) →");
-        AddTitleLabel(scene, new Point3D(-1.35, sy * 0.5, -0.2), "REPS (Y) ↗");
-        AddTitleLabel(scene, new Point3D(-1.15, sy + 0.55, sz * 0.52), $"WEIGHT ({unitLabel}) ↑");
+        AddTitleLabel(scene, new Point3D(sx * 0.5, -1.25, -0.2), "DATE (X) →", palette);
+        AddTitleLabel(scene, new Point3D(-1.35, sy * 0.5, -0.2), "REPS (Y) ↗", palette);
+        // Position weight title cleanly above the Z-axis top so it never overlaps tick numbers at any orbit angle
+        AddTitleLabel(scene, new Point3D(-0.25, sy + 0.25, sz + 0.65), $"WEIGHT ({unitLabel}) ↑", palette);
     }
 
-    private static void AddAxesEdges(BuiltScene scene, double sx, double sy, double sz)
+    private static void AddAxesEdges(BuiltScene scene, double sx, double sy, double sz, ScenePalette palette)
     {
         var edges = new MeshBuilder(false, false);
         const float t = 0.032f;
@@ -493,7 +578,7 @@ public static class SurfaceSceneBuilder
         edges.AddBox(new Vector3((float)(sx * 0.5), (float)sy, 0f), (float)sx, t * 0.7f, t * 0.7f);
         edges.AddBox(new Vector3((float)sx, (float)(sy * 0.5), 0f), t * 0.7f, (float)sy, t * 0.7f);
 
-        var mat = new DiffuseMaterial(new SolidColorBrush(AxisEdgeColor));
+        var mat = new DiffuseMaterial(new SolidColorBrush(palette.AxisEdgeColor));
         mat.Freeze();
         scene.CageGroup.Children.Add(new GeometryModel3D(ToWpfMesh(edges), mat));
     }
@@ -519,26 +604,26 @@ public static class SurfaceSceneBuilder
         return mesh;
     }
 
-    private static void AddTickLabel(BuiltScene scene, Point3D pos, string text)
+    private static void AddTickLabel(BuiltScene scene, Point3D pos, string text, ScenePalette palette)
     {
         scene.Labels.Add(new BillboardTextVisual3D
         {
             Position = pos,
             Text = text,
-            Foreground = new SolidColorBrush(LabelFg),
+            Foreground = new SolidColorBrush(palette.LabelFg),
             Background = Brushes.Transparent,
             FontSize = 11.5,
             FontWeight = FontWeights.Medium
         });
     }
 
-    private static void AddTitleLabel(BuiltScene scene, Point3D pos, string text)
+    private static void AddTitleLabel(BuiltScene scene, Point3D pos, string text, ScenePalette palette)
     {
         scene.Labels.Add(new BillboardTextVisual3D
         {
             Position = pos,
             Text = text,
-            Foreground = new SolidColorBrush(TitleFg),
+            Foreground = new SolidColorBrush(palette.TitleFg),
             Background = Brushes.Transparent,
             FontSize = 12.5,
             FontWeight = FontWeights.Bold

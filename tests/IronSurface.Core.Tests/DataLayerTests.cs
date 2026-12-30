@@ -51,7 +51,9 @@ public class DataLayerTests
                 Colormap = ColormapType.Plasma,
                 Smoothing = 0.42,
                 ShowContours = false,
-                LastExerciseId = exId
+                ShowCrosshair = false,
+                LastExerciseId = exId,
+                IsDarkMode = true
             };
             repo.SaveSettings(settings);
             var loaded = repo.LoadSettings();
@@ -59,7 +61,9 @@ public class DataLayerTests
             Assert.Equal(ColormapType.Plasma, loaded.Colormap);
             Assert.Equal(0.42, loaded.Smoothing, 3);
             Assert.False(loaded.ShowContours);
+            Assert.False(loaded.ShowCrosshair);
             Assert.Equal(exId, loaded.LastExerciseId);
+            Assert.True(loaded.IsDarkMode);
 
             repo.DeleteSet(setId);
             Assert.Empty(repo.GetSetsForExercise(exId));

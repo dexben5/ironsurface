@@ -20,6 +20,9 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
     private Dictionary<GeometryModel3D, DataPoint3D> _hitMap = new();
+    private GeometryModel3D? _surfaceMeshModel;
+    private SurfaceResult? _currentSurface;
+    private CoordinateMapper? _currentMapper;
     private readonly HashSet<string> _collapsedGroups = new(StringComparer.OrdinalIgnoreCase);
     private bool _syncingExpanders;
 
@@ -94,7 +97,7 @@ public partial class MainWindow : Window
         var exercises = _vm.GetAllExercisesOrdered();
         if (exercises.Count == 0)
         {
-            MessageBox.Show(this, "Create an exercise first (File → New Exercise).", "No Exercises", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageDialog.ShowInfo(this, "Create an exercise first (File → New Exercise).", "No Exercises");
             return;
         }
 
@@ -153,7 +156,11 @@ public partial class MainWindow : Window
         CageVisual.Content = scene.CageGroup;
         SurfaceVisual.Content = scene.SurfaceGroup;
         PointsVisual.Content = scene.PointsGroup;
+        CrosshairVisual.Content = null;
         _hitMap = scene.PointHitMap;
+        _surfaceMeshModel = scene.SurfaceMeshModel;
+        _currentSurface = result;
+        _currentMapper = scene.Mapper;
 
         LabelsVisual.Children.Clear();
         foreach (var label in scene.Labels)
@@ -173,19 +180,66 @@ public partial class MainWindow : Window
 
     private void OnViewportMouseMove(object sender, MouseEventArgs e)
     {
-        if (_hitMap.Count == 0 || e.LeftButton == MouseButtonState.Pressed || e.RightButton == MouseButtonState.Pressed)
+        if (e.LeftButton == MouseButtonState.Pressed || e.RightButton == MouseButtonState.Pressed)
         {
-            PointTooltip.Visibility = Visibility.Collapsed;
+            ClearHoverOverlay();
             return;
         }
 
         Point pos = e.GetPosition(Viewport);
-        var hit = VisualTreeHelper.HitTest(Viewport, pos);
-        if (hit is RayMeshGeometry3DHitTestResult meshHit &&
-            meshHit.ModelHit is GeometryModel3D model &&
-            _hitMap.TryGetValue(model, out var pt))
+
+        // Find closest hit among logged data-point spheres and the surface mesh only.
+        // Explicitly skip CrosshairVisual (prevents self-occlusion flicker!), CageVisual,
+        // LabelsVisual, and decorative overlays like wireframe/contours/drop-lines.
+        RayMeshGeometry3DHitTestResult? bestPointHit = null;
+        DataPoint3D? bestPointData = null;
+        RayMeshGeometry3DHitTestResult? bestSurfaceHit = null;
+
+        HitTestFilterBehavior Filter(DependencyObject potentialHitTestTarget)
         {
-            string u = _vm.UnitLabel;
+            if (ReferenceEquals(potentialHitTestTarget, CrosshairVisual) ||
+                ReferenceEquals(potentialHitTestTarget, CageVisual) ||
+                ReferenceEquals(potentialHitTestTarget, LabelsVisual))
+            {
+                return HitTestFilterBehavior.ContinueSkipSelfAndChildren;
+            }
+            return HitTestFilterBehavior.Continue;
+        }
+
+        HitTestResultBehavior Result(HitTestResult result)
+        {
+            if (result is RayMeshGeometry3DHitTestResult meshHit &&
+                meshHit.ModelHit is GeometryModel3D model)
+            {
+                if (_hitMap.TryGetValue(model, out var dataPt))
+                {
+                    if (bestPointHit == null || meshHit.DistanceToRayOrigin < bestPointHit.DistanceToRayOrigin)
+                    {
+                        bestPointHit = meshHit;
+                        bestPointData = dataPt;
+                    }
+                }
+                else if (_vm.ShowCrosshair && ReferenceEquals(model, _surfaceMeshModel))
+                {
+                    if (bestSurfaceHit == null || meshHit.DistanceToRayOrigin < bestSurfaceHit.DistanceToRayOrigin)
+                    {
+                        bestSurfaceHit = meshHit;
+                    }
+                }
+            }
+            return HitTestResultBehavior.Continue;
+        }
+
+        VisualTreeHelper.HitTest(Viewport, Filter, Result, new PointHitTestParameters(pos));
+
+        string u = _vm.UnitLabel;
+
+        // 1. Direct hover on a logged data-point sphere (unless clearly occluded behind the surface)
+        if (bestPointHit != null && bestPointData != null &&
+            (bestSurfaceHit == null || bestPointHit.DistanceToRayOrigin <= bestSurfaceHit.DistanceToRayOrigin + 0.25))
+        {
+            var pt = bestPointData;
+            CrosshairVisual.Content = null;
             TooltipHeader.Text = $"{pt.Date:MMM d, yyyy}  ·  {pt.Reps} reps @ {pt.WeightDisplay:0.#} {u}";
             if (pt.SetCount > 1)
             {
@@ -209,30 +263,78 @@ public partial class MainWindow : Window
                 TooltipMeta.Visibility = Visibility.Collapsed;
             }
 
-            // Keep tooltip inside viewport bounds
-            double left = pos.X + 16;
-            double top = pos.Y + 14;
-            if (left + 260 > Viewport.ActualWidth) left = Math.Max(8, pos.X - 250);
-            if (top + 88 > Viewport.ActualHeight) top = Math.Max(8, pos.Y - 82);
+            PositionTooltip(pos);
+            return;
+        }
 
-            Canvas.SetLeft(PointTooltip, left);
-            Canvas.SetTop(PointTooltip, top);
-            PointTooltip.Visibility = Visibility.Visible;
-        }
-        else
+        // 2. Interactive crosshair probe anywhere on the 3D surface mesh
+        if (_vm.ShowCrosshair &&
+            bestSurfaceHit != null &&
+            _currentSurface != null &&
+            _currentMapper != null &&
+            _currentSurface.Mode is SurfaceMode.Surface or SurfaceMode.Ribbon)
         {
-            PointTooltip.Visibility = Visibility.Collapsed;
+            double dayOffset = _currentMapper.UnmapX(bestSurfaceHit.PointHit.X);
+            double repsRaw = _currentMapper.UnmapY(bestSurfaceHit.PointHit.Y);
+            double? sampledW = _currentSurface.SampleHeight(dayOffset, repsRaw);
+            double weight = sampledW ?? _currentMapper.UnmapZ(bestSurfaceHit.PointHit.Z);
+
+            var probedDate = _currentMapper.DayOffsetToDate(dayOffset);
+            var surfacePt = _currentMapper.Map(dayOffset, repsRaw, weight);
+            CrosshairVisual.Content = SurfaceSceneBuilder.BuildCrosshair(surfacePt, _vm.IsDarkMode);
+
+            TooltipHeader.Text = $"{probedDate:MMM d, yyyy}  ·  ~{repsRaw:0.#} reps @ {weight:0.#} {u}";
+
+            bool insideHull = _currentSurface.IsInsideHull(dayOffset, repsRaw);
+            TooltipBody.Text = insideHull ? "Surface probe (interpolated)" : "Surface probe (extrapolated)";
+            TooltipBody.Visibility = Visibility.Visible;
+
+            var nearest = _currentSurface.FindNearestDataPoint(dayOffset, repsRaw);
+            if (nearest != null)
+            {
+                int daysAway = Math.Abs(probedDate.DayNumber - nearest.Date.DayNumber);
+                string dayText = daysAway == 0 ? "same day" : $"{daysAway}d away";
+                TooltipMeta.Text = $"Nearest: {nearest.Reps} reps @ {nearest.WeightDisplay:0.#} {u} ({nearest.Date:MMM d, yy} · {dayText})";
+                TooltipMeta.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TooltipMeta.Text = string.Empty;
+                TooltipMeta.Visibility = Visibility.Collapsed;
+            }
+
+            PositionTooltip(pos);
+            return;
         }
+
+        ClearHoverOverlay();
     }
 
-    private void OnViewportMouseLeave(object sender, MouseEventArgs e) =>
+    private void PositionTooltip(Point pos)
+    {
+        double left = pos.X + 16;
+        double top = pos.Y + 14;
+        if (left + 290 > Viewport.ActualWidth) left = Math.Max(8, pos.X - 280);
+        if (top + 96 > Viewport.ActualHeight) top = Math.Max(8, pos.Y - 90);
+
+        Canvas.SetLeft(PointTooltip, left);
+        Canvas.SetTop(PointTooltip, top);
+        PointTooltip.Visibility = Visibility.Visible;
+    }
+
+    private void ClearHoverOverlay()
+    {
         PointTooltip.Visibility = Visibility.Collapsed;
+        CrosshairVisual.Content = null;
+    }
+
+    private void OnViewportMouseLeave(object sender, MouseEventArgs e) => ClearHoverOverlay();
 
     private void OnAddExerciseClick(object sender, RoutedEventArgs e)
     {
         var dlg = new NewExerciseDialog { Owner = this };
         if (dlg.ShowDialog() == true)
-            _vm.AddExercise(dlg.ExerciseName, dlg.MuscleGroup, dlg.Equipment, dlg.Notes);
+            _vm.AddExercise(dlg.ExerciseName, dlg.MuscleGroup, dlg.Notes);
     }
 
     private void OnExerciseSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -325,15 +427,14 @@ public partial class MainWindow : Window
     {
         if (sender is not Button { DataContext: SetRowViewModel row }) return;
 
-        var res = MessageBox.Show(
+        if (ThemedMessageDialog.Confirm(
             this,
             $"Delete set ({row.DateText}, {row.Reps} reps @ {row.WeightDisplay:0.#} {_vm.UnitLabel})?",
             "Confirm Delete Set",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-
-        if (res == MessageBoxResult.Yes)
+            "Delete"))
+        {
             _vm.DeleteSetCommand.Execute(row);
+        }
     }
 
     private void OnDeleteExerciseClick(object sender, RoutedEventArgs e)
@@ -345,14 +446,7 @@ public partial class MainWindow : Window
             ? $"Delete {selected.Count} selected exercises and all of their logged sets?"
             : $"Delete '{(selected.Count == 1 ? selected[0].Name : _vm.SelectedExercise!.Name)}' and all of its logged sets?";
 
-        var res = MessageBox.Show(
-            this,
-            prompt,
-            "Confirm Delete",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-
-        if (res == MessageBoxResult.Yes)
+        if (ThemedMessageDialog.Confirm(this, prompt, "Confirm Delete", "Delete"))
             _vm.DeleteSelectedExercises();
     }
 
@@ -360,15 +454,14 @@ public partial class MainWindow : Window
     {
         if (_vm.TotalExerciseCount == 0) return;
 
-        var res = MessageBox.Show(
+        if (ThemedMessageDialog.Confirm(
             this,
             $"Delete ALL {_vm.TotalExerciseCount} exercises and all logged sets? This cannot be undone.",
             "Confirm Delete All",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-
-        if (res == MessageBoxResult.Yes)
+            "Delete All"))
+        {
             _vm.DeleteAllExercises();
+        }
     }
 
     private void OnImportCsvClick(object sender, RoutedEventArgs e)
@@ -386,7 +479,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Could not import CSV:\n{ex.Message}", "Import Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            ThemedMessageDialog.ShowError(this, $"Could not import CSV:\n{ex.Message}", "Import Error");
         }
     }
 
@@ -406,7 +499,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Could not export CSV:\n{ex.Message}", "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            ThemedMessageDialog.ShowError(this, $"Could not export CSV:\n{ex.Message}", "Export Error");
         }
     }
 
@@ -423,7 +516,9 @@ public partial class MainWindow : Window
         try
         {
             var previousTooltipVis = PointTooltip.Visibility;
+            var previousCrosshair = CrosshairVisual.Content;
             PointTooltip.Visibility = Visibility.Collapsed;
+            CrosshairVisual.Content = null;
 
             var dpi = VisualTreeHelper.GetDpi(this);
             int logicalW = Math.Max(1, (int)Math.Round(Viewport.ActualWidth));
@@ -433,16 +528,18 @@ public partial class MainWindow : Window
 
             var rtb = new RenderTargetBitmap(pixelW, pixelH, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
 
-            // Paint light background behind the transparent viewport snapshot at native display DPI
+            // Paint matching light/dark background behind the transparent viewport snapshot at native display DPI
+            var bgColor = _vm.IsDarkMode ? Color.FromRgb(26, 31, 39) : Color.FromRgb(243, 246, 250);
             var visual = new DrawingVisual();
             using (var ctx = visual.RenderOpen())
             {
-                ctx.DrawRectangle(new SolidColorBrush(Color.FromRgb(243, 246, 250)), null, new Rect(0, 0, logicalW, logicalH));
+                ctx.DrawRectangle(new SolidColorBrush(bgColor), null, new Rect(0, 0, logicalW, logicalH));
                 ctx.DrawRectangle(new VisualBrush(Viewport), null, new Rect(0, 0, logicalW, logicalH));
             }
             rtb.Render(visual);
 
             PointTooltip.Visibility = previousTooltipVis;
+            CrosshairVisual.Content = previousCrosshair;
 
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(rtb));
@@ -452,7 +549,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Could not save PNG:\n{ex.Message}", "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            ThemedMessageDialog.ShowError(this, $"Could not save PNG:\n{ex.Message}", "Export Error");
         }
     }
 

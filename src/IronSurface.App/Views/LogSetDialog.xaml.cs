@@ -81,7 +81,7 @@ public partial class LogSetDialog : Window
     {
         if (ExerciseBox.SelectedItem is not Exercise ex)
         {
-            MessageBox.Show(this, "Please select an exercise.", "Required", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageDialog.ShowInfo(this, "Please select an exercise.", "Required");
             return;
         }
 
@@ -90,21 +90,21 @@ public partial class LogSetDialog : Window
               double.TryParse(weightText, NumberStyles.Float, CultureInfo.InvariantCulture, out weight)) ||
             weight < 0 || double.IsNaN(weight) || double.IsInfinity(weight))
         {
-            MessageBox.Show(this, "Enter a non-negative number for weight (use 0 for bodyweight).", "Invalid Weight", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageDialog.ShowInfo(this, "Enter a non-negative number for weight (use 0 for bodyweight).", "Invalid Weight");
             WeightBox.Focus();
             return;
         }
 
         if (!int.TryParse(RepsBox.Text.Trim(), out int reps) || reps <= 0)
         {
-            MessageBox.Show(this, "Enter a positive whole number for reps.", "Invalid Reps", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageDialog.ShowInfo(this, "Enter a positive whole number for reps.", "Invalid Reps");
             RepsBox.Focus();
             return;
         }
 
         if (!int.TryParse(SetCountBox.Text.Trim(), out int setCount) || setCount <= 0 || setCount > 50)
         {
-            MessageBox.Show(this, "Enter a whole number between 1 and 50 for sets.", "Invalid Set Count", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageDialog.ShowInfo(this, "Enter a whole number between 1 and 50 for sets.", "Invalid Set Count");
             SetCountBox.Focus();
             SetCountBox.SelectAll();
             return;
@@ -117,5 +117,10 @@ public partial class LogSetDialog : Window
         SetCount = setCount;
         Notes = NotesBox.Text.Trim();
         DialogResult = true;
+    }
+
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        DialogResult = false;
     }
 }

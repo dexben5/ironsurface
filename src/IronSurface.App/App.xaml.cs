@@ -9,6 +9,19 @@ public partial class App : Application
 {
     private MainViewModel? _mainViewModel;
 
+    public static void ApplyTheme(bool isDarkMode)
+    {
+        if (Current == null) return;
+        var merged = Current.Resources.MergedDictionaries;
+        var uri = new Uri(isDarkMode ? "Themes/ColorsDark.xaml" : "Themes/ColorsLight.xaml", UriKind.Relative);
+        var nextPalette = new ResourceDictionary { Source = uri };
+
+        if (merged.Count > 0)
+            merged[0] = nextPalette;
+        else
+            merged.Insert(0, nextPalette);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -18,6 +31,7 @@ public partial class App : Application
         var repo = new ExerciseRepository(db);
 
         _mainViewModel = new MainViewModel(db, repo);
+        ApplyTheme(_mainViewModel.IsDarkMode);
 
         var window = new MainWindow(_mainViewModel);
         MainWindow = window;

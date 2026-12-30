@@ -8,7 +8,7 @@
         Width="1420" Height="860"
         MinWidth="1080" MinHeight="660"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource BgDeep}"
+        Background="{DynamicResource BgDeep}"
         StateChanged="OnWindowStateChanged">
 
     <shell:WindowChrome.WindowChrome>
@@ -27,7 +27,7 @@
         </Grid.RowDefinitions>
 
         <!-- UNIFIED VISUAL STUDIO-STYLE TITLE + MENU BAR -->
-        <Border Grid.Row="0" Background="{StaticResource BgDeep}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,0,0,1">
+        <Border Grid.Row="0" Background="{DynamicResource BgDeep}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -67,6 +67,7 @@
                                 <MenuItem Header="Pounds (lb)" IsCheckable="False" IsChecked="{Binding IsUnitLb, Mode=OneWay}" Command="{Binding SetUnitCommand}" CommandParameter="Lb" />
                                 <MenuItem Header="Kilograms (kg)" IsCheckable="False" IsChecked="{Binding IsUnitKg, Mode=OneWay}" Command="{Binding SetUnitCommand}" CommandParameter="Kg" />
                             </MenuItem>
+                            <MenuItem Header="Dark Mode" IsCheckable="False" IsChecked="{Binding IsDarkMode, Mode=OneWay}" Command="{Binding ToggleDarkModeCommand}" />
                             <Separator Style="{StaticResource MenuSeparatorStyle}" />
                             <MenuItem x:Name="ToggleRightPanelMenuItem" Header="Stats &amp; History Panel" IsCheckable="True" IsChecked="True" Click="OnToggleRightPanelClick" />
                         </MenuItem>
@@ -103,7 +104,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- LEFT SIDEBAR: EXERCISES -->
-            <Border Grid.Column="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,0,1,0">
+            <Border Grid.Column="0" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
                 <Grid Margin="12,12,12,8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -125,7 +126,7 @@
                             <ColumnDefinition Width="6" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="Sort" FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="2,0,6,0" />
+                        <TextBlock Grid.Column="0" Text="Sort" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="2,0,6,0" />
                         <ComboBox Grid.Column="1"
                                   ItemsSource="{Binding SortOptions}"
                                   SelectedItem="{Binding SelectedSortOption}"
@@ -171,17 +172,17 @@
                                                                 <TextBlock Text="{Binding Name}"
                                                                            FontSize="11.5"
                                                                            FontWeight="SemiBold"
-                                                                           Foreground="{StaticResource TextSecondary}"
+                                                                           Foreground="{DynamicResource TextSecondary}"
                                                                            VerticalAlignment="Center" />
                                                                 <Border Grid.Column="1"
-                                                                        Background="#EAEAEA"
+                                                                        Background="{DynamicResource BadgeBg}"
                                                                         CornerRadius="8"
                                                                         Padding="6,0.5"
                                                                         VerticalAlignment="Center">
                                                                     <TextBlock Text="{Binding ItemCount}"
                                                                                FontSize="10"
                                                                                FontWeight="SemiBold"
-                                                                               Foreground="{StaticResource TextMuted}" />
+                                                                               Foreground="{DynamicResource TextMuted}" />
                                                                 </Border>
                                                             </Grid>
                                                         </Expander.Header>
@@ -198,7 +199,7 @@
                             <DataTemplate>
                                 <StackPanel>
                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding BadgeText}" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,1.5,0,0" />
+                                    <TextBlock Text="{Binding BadgeText}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,1.5,0,0" />
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -210,8 +211,8 @@
             <Grid Grid.Column="1" ClipToBounds="True">
                 <Grid.Background>
                     <RadialGradientBrush Center="0.5,0.45" RadiusX="0.72" RadiusY="0.72">
-                        <GradientStop Color="#FFFFFF" Offset="0" />
-                        <GradientStop Color="#EFF2F6" Offset="1" />
+                        <GradientStop Color="{DynamicResource ViewportCenterColor}" Offset="0" />
+                        <GradientStop Color="{DynamicResource ViewportEdgeColor}" Offset="1" />
                     </RadialGradientBrush>
                 </Grid.Background>
 
@@ -248,26 +249,27 @@
                     <ModelVisual3D x:Name="CageVisual" />
                     <ModelVisual3D x:Name="SurfaceVisual" />
                     <ModelVisual3D x:Name="PointsVisual" />
+                    <ModelVisual3D x:Name="CrosshairVisual" />
                     <ModelVisual3D x:Name="LabelsVisual" />
                 </h:HelixViewport3D>
 
                 <!-- Top-left surface mode and badge -->
                 <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,12"
-                        Background="#E6FFFFFF" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
+                        Background="{DynamicResource OverlayCardBg}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                         CornerRadius="6" Padding="10,5">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding SurfaceModeBadge}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding SurfaceModeBadge}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
 
                 <!-- Bottom-right weight color legend (placed before Settings panel so popover always stays on top) -->
                 <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,14"
-                        Background="#E6FFFFFF" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
+                        Background="{DynamicResource OverlayCardBg}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                         CornerRadius="6" Padding="8,10">
                     <StackPanel HorizontalAlignment="Center">
-                        <TextBlock Text="{Binding LegendMaxText}" FontSize="10.5" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" Margin="0,0,0,5" />
-                        <Border Width="14" Height="118" CornerRadius="3" Background="{Binding LegendBrush}" BorderBrush="#D0D0D0" BorderThickness="1" />
-                        <TextBlock Text="{Binding LegendMinText}" FontSize="10.5" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" Margin="0,5,0,0" />
+                        <TextBlock Text="{Binding LegendMaxText}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,0,0,5" />
+                        <Border Width="14" Height="118" CornerRadius="3" Background="{Binding LegendBrush}" BorderBrush="{DynamicResource LegendBorder}" BorderThickness="1" />
+                        <TextBlock Text="{Binding LegendMinText}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,5,0,0" />
                     </StackPanel>
                 </Border>
 
@@ -302,8 +304,8 @@
                             HorizontalAlignment="Right"
                             Width="256"
                             Margin="0,6,0,0"
-                            Background="#F5FFFFFF"
-                            BorderBrush="{StaticResource BorderControl}"
+                            Background="{DynamicResource PopoverBg}"
+                            BorderBrush="{DynamicResource BorderControl}"
                             BorderThickness="1"
                             CornerRadius="8"
                             Padding="14,12">
@@ -321,11 +323,11 @@
                                     <ToggleButton.Template>
                                         <ControlTemplate TargetType="ToggleButton">
                                             <Border x:Name="Bd" Background="Transparent" CornerRadius="4">
-                                                <TextBlock Text="×" FontSize="14" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                                <TextBlock Text="×" FontSize="14" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
                                             </Border>
                                             <ControlTemplate.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="Bd" Property="Background" Value="#EFEFEF" />
+                                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverOverlay}" />
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
@@ -334,13 +336,13 @@
                             </Grid>
 
                             <!-- DATA SECTION -->
-                            <TextBlock Text="DATA" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6" />
+                            <TextBlock Text="DATA" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="74" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="Range" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <TextBlock Text="Range" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
                                 <ComboBox Grid.Column="1" ItemsSource="{Binding DateRanges}" SelectedItem="{Binding SelectedDateRange}" />
                             </Grid>
                             <Grid Margin="0,0,0,6">
@@ -348,7 +350,7 @@
                                     <ColumnDefinition Width="74" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="Aggregate" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <TextBlock Text="Aggregate" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
                                 <ComboBox Grid.Column="1" ItemsSource="{Binding AggregationModes}" SelectedItem="{Binding SelectedAggregation}" />
                             </Grid>
                             <Grid Margin="0,0,0,8">
@@ -356,20 +358,20 @@
                                     <ColumnDefinition Width="74" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="Rep Slice" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <TextBlock Text="Rep Slice" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
                                 <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableRepSlices}" SelectedItem="{Binding HighlightRepCount}" ToolTip="Highlight a single rep-count progression curve across the 3D surface" />
                             </Grid>
 
-                            <Rectangle Height="1" Fill="{StaticResource BorderSubtle}" Margin="0,2,0,10" />
+                            <Rectangle Height="1" Fill="{DynamicResource BorderSubtle}" Margin="0,2,0,10" />
 
                             <!-- SURFACE SECTION -->
-                            <TextBlock Text="SURFACE" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6" />
+                            <TextBlock Text="SURFACE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="74" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="Color" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <TextBlock Text="Color" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
                                 <ComboBox Grid.Column="1" ItemsSource="{Binding Colormaps}" SelectedItem="{Binding SelectedColormap}" />
                             </Grid>
                             <Grid Margin="0,0,0,8">
@@ -377,7 +379,7 @@
                                     <ColumnDefinition Width="74" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="Edges" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <TextBlock Text="Edges" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
                                 <ComboBox Grid.Column="1" ItemsSource="{Binding ExtrapolationModes}" SelectedItem="{Binding SelectedExtrapolation}" />
                             </Grid>
                             <Grid Margin="0,0,0,10">
@@ -385,22 +387,23 @@
                                     <ColumnDefinition Width="74" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="Smoothing" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                <TextBlock Text="Smoothing" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
                                 <Slider Grid.Column="1" Minimum="0" Maximum="1" TickFrequency="0.05"
                                         Value="{Binding Smoothing}"
                                         VerticalAlignment="Center"
                                         ToolTip="Left = tight fit through exact logged sets · Right = smoother overall trend" />
                             </Grid>
 
-                            <Rectangle Height="1" Fill="{StaticResource BorderSubtle}" Margin="0,0,0,10" />
+                            <Rectangle Height="1" Fill="{DynamicResource BorderSubtle}" Margin="0,0,0,10" />
 
                             <!-- OVERLAYS SECTION -->
-                            <TextBlock Text="OVERLAYS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6" />
+                            <TextBlock Text="OVERLAYS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
                             <UniformGrid Columns="2">
                                 <CheckBox Content="Points" IsChecked="{Binding ShowPoints}" FontSize="12" Margin="0,0,0,6" />
                                 <CheckBox Content="Drop-lines" IsChecked="{Binding ShowDropLines}" FontSize="12" Margin="0,0,0,6" />
-                                <CheckBox Content="Contours" IsChecked="{Binding ShowContours}" FontSize="12" />
-                                <CheckBox Content="Wireframe" IsChecked="{Binding ShowWireframe}" FontSize="12" />
+                                <CheckBox Content="Contours" IsChecked="{Binding ShowContours}" FontSize="12" Margin="0,0,0,6" />
+                                <CheckBox Content="Wireframe" IsChecked="{Binding ShowWireframe}" FontSize="12" Margin="0,0,0,6" />
+                                <CheckBox Content="Crosshair" IsChecked="{Binding ShowCrosshair}" FontSize="12" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>
@@ -409,14 +412,14 @@
                 <!-- Empty state call-to-action overlay -->
                 <Border Visibility="{Binding IsEmptyState, Converter={StaticResource BoolToVis}}"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Background="#F2FFFFFF" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
+                        Background="{DynamicResource EmptyOverlayBg}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                         CornerRadius="10" Padding="28,22" MaxWidth="380">
                     <Border.Effect>
                         <DropShadowEffect Color="#000000" Opacity="0.06" BlurRadius="16" ShadowDepth="2" />
                     </Border.Effect>
                     <StackPanel HorizontalAlignment="Center">
                         <TextBlock Text="No Data to Display" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,6" />
-                        <TextBlock Text="{Binding EmptyOverlayMessage}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5" />
+                        <TextBlock Text="{Binding EmptyOverlayMessage}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextSecondary}" FontSize="12.5" />
                     </StackPanel>
                 </Border>
 
@@ -424,8 +427,8 @@
                 <Canvas IsHitTestVisible="False">
                     <Border x:Name="PointTooltip"
                             Visibility="Collapsed"
-                            Background="#FAFFFFFF"
-                            BorderBrush="{StaticResource Accent}"
+                            Background="{DynamicResource TooltipBg}"
+                            BorderBrush="{DynamicResource Accent}"
                             BorderThickness="1"
                             CornerRadius="7"
                             Padding="11,8">
@@ -433,53 +436,55 @@
                             <DropShadowEffect Color="#000000" Opacity="0.10" BlurRadius="12" ShadowDepth="2" />
                         </Border.Effect>
                         <StackPanel>
-                            <TextBlock x:Name="TooltipHeader" FontWeight="Bold" FontSize="12.5" Foreground="{StaticResource Accent}" />
-                            <TextBlock x:Name="TooltipBody" FontSize="11.5" Foreground="{StaticResource TextPrimary}" Margin="0,3,0,0" />
-                            <TextBlock x:Name="TooltipMeta" FontSize="10.5" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
+                            <TextBlock x:Name="TooltipHeader" FontWeight="Bold" FontSize="12.5" Foreground="{DynamicResource Accent}" />
+                            <TextBlock x:Name="TooltipBody" FontSize="11.5" Foreground="{DynamicResource TextPrimary}" Margin="0,3,0,0" />
+                            <TextBlock x:Name="TooltipMeta" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" />
                         </StackPanel>
                     </Border>
                 </Canvas>
             </Grid>
 
             <!-- RIGHT PANEL: STATS & HISTORY -->
-            <Border x:Name="RightPanelBorder" Grid.Column="2" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1,0,0,0">
+            <Border x:Name="RightPanelBorder" Grid.Column="2" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1,0,0,0">
                 <TabControl Margin="10,4,10,10">
                     <!-- TAB 1: STATS -->
                     <TabItem Header="Stats">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="2,10,4,4">
                             <StackPanel>
                                 <!-- Stats Grid (formula-free real metrics) -->
-                                <UniformGrid Columns="2" Margin="0,0,0,14">
-                                    <Border Style="{StaticResource StatCard}" Margin="0,0,5,6">
+                                <UniformGrid Columns="2" Margin="0,0,0,6">
+                                    <Border Style="{StaticResource StatCard}" Margin="0,0,4,0">
                                         <StackPanel>
-                                            <TextBlock Text="Best Weight" FontSize="11" Foreground="{StaticResource TextSecondary}" />
-                                            <TextBlock Text="{Binding BestWeightText}" FontSize="19" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,2,0,0" />
-                                            <TextBlock Text="{Binding BestWeightSubText}" FontSize="10.5" Foreground="{StaticResource TextMuted}" Margin="0,1,0,0" />
+                                            <TextBlock Text="Best Weight" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
+                                            <TextBlock Text="{Binding BestWeightText}" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource Accent}" Margin="0,2,0,0" />
+                                            <TextBlock Text="{Binding BestWeightSubText}" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="0,1,0,0" />
                                         </StackPanel>
                                     </Border>
-                                    <Border Style="{StaticResource StatCard}" Margin="5,0,0,6">
+                                    <Border Style="{StaticResource StatCard}" Margin="4,0,0,0">
                                         <StackPanel>
-                                            <TextBlock Text="Total Volume" FontSize="11" Foreground="{StaticResource TextSecondary}" />
+                                            <TextBlock Text="Total Volume" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
                                             <TextBlock Text="{Binding TotalVolumeText}" FontSize="19" FontWeight="Bold" Margin="0,2,0,0" />
-                                            <TextBlock Text="Σ weight × reps" FontSize="10.5" Foreground="{StaticResource TextMuted}" Margin="0,1,0,0" />
+                                            <TextBlock Text="Σ weight × reps" FontSize="10.5" Foreground="{DynamicResource TextMuted}" Margin="0,1,0,0" />
                                         </StackPanel>
                                     </Border>
-                                    <Border Style="{StaticResource StatCard}" Margin="0,0,5,0">
-                                        <StackPanel>
-                                            <TextBlock Text="Sessions" FontSize="11" Foreground="{StaticResource TextSecondary}" />
-                                            <TextBlock Text="{Binding SessionsCountText}" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,0" />
-                                        </StackPanel>
+                                </UniformGrid>
+                                <UniformGrid Columns="2" Margin="0,0,0,14">
+                                    <Border Style="{StaticResource StatCard}" Padding="11,7" Margin="0,0,4,0">
+                                        <Grid>
+                                            <TextBlock Text="Sessions" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding SessionsCountText}" FontSize="13.5" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
                                     </Border>
-                                    <Border Style="{StaticResource StatCard}" Margin="5,0,0,0">
-                                        <StackPanel>
-                                            <TextBlock Text="Total Sets" FontSize="11" Foreground="{StaticResource TextSecondary}" />
-                                            <TextBlock Text="{Binding TotalSetsCountText}" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,0" />
-                                        </StackPanel>
+                                    <Border Style="{StaticResource StatCard}" Padding="11,7" Margin="4,0,0,0">
+                                        <Grid>
+                                            <TextBlock Text="Total Sets" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding TotalSetsCountText}" FontSize="13.5" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
                                     </Border>
                                 </UniformGrid>
 
                                 <!-- Rep Range PRs -->
-                                <TextBlock Text="REP-RANGE PRs" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="2,0,0,6" />
+                                <TextBlock Text="REP-RANGE PRs" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="2,0,0,6" />
 
                                 <Border Style="{StaticResource StatCard}" Padding="0">
                                     <DataGrid ItemsSource="{Binding RepPrRows}" IsReadOnly="True" MaxHeight="380" BorderThickness="0">
@@ -502,7 +507,7 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
                             <TextBlock Text="Double-click weight, reps, or notes to edit live."
-                                       FontSize="11" Foreground="{StaticResource TextMuted}" Margin="2,0,0,8" />
+                                       FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="2,0,0,8" />
 
                             <DataGrid Grid.Row="1" ItemsSource="{Binding HistoryRows}" SelectionMode="Single">
                                 <DataGrid.Columns>
@@ -542,8 +547,8 @@
         </Grid>
 
         <!-- BOTTOM STATUS BAR -->
-        <Border Grid.Row="2" Background="#F3F3F3" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="14,0">
-            <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+        <Border Grid.Row="2" Background="{DynamicResource StatusBarBg}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="14,0">
+            <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
         </Border>
     </Grid>
 </Window>

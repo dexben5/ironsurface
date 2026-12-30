@@ -7,7 +7,6 @@ public partial class NewExerciseDialog : Window
 {
     public string ExerciseName => NameBox.Text.Trim();
     public string MuscleGroup => (MuscleGroupBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Other";
-    public string Equipment => (EquipmentBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Barbell";
     public string Notes => NotesBox.Text.Trim();
 
     public NewExerciseDialog()
@@ -20,10 +19,15 @@ public partial class NewExerciseDialog : Window
     {
         if (string.IsNullOrWhiteSpace(NameBox.Text))
         {
-            MessageBox.Show(this, "Please enter an exercise name.", "Required", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageDialog.ShowInfo(this, "Please enter an exercise name.", "Required");
             NameBox.Focus();
             return;
         }
         DialogResult = true;
+    }
+
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        DialogResult = false;
     }
 }

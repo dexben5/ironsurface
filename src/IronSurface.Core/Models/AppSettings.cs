@@ -10,6 +10,8 @@ public sealed class AppSettings
     public bool ShowWireframe { get; set; } = false;
     public bool ShowContours { get; set; } = true;
     public bool ShowDropLines { get; set; } = true;
+    public bool ShowCrosshair { get; set; } = true;
     public double Smoothing { get; set; } = 0.25;
     public int? LastExerciseId { get; set; }
+    public bool IsDarkMode { get; set; } = false;
 }

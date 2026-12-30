@@ -55,6 +55,15 @@ public sealed class CoordinateMapper
     public double MapZ(double weight) =>
         (weight - MinWeight) / (MaxWeight - MinWeight) * SizeZ;
 
+    public double UnmapX(double worldX) =>
+        MinDay + (worldX / SizeX) * (MaxDay - MinDay);
+
+    public double UnmapY(double worldY) =>
+        MinReps + (worldY / SizeY) * (MaxReps - MinReps);
+
+    public double UnmapZ(double worldZ) =>
+        MinWeight + (worldZ / SizeZ) * (MaxWeight - MinWeight);
+
     public Point3D Map(double dayOffset, double reps, double weight) =>
         new(MapX(dayOffset), MapY(reps), MapZ(weight));
 

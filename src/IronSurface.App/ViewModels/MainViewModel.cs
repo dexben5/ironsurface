@@ -85,6 +85,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _showWireframe = false;
     [ObservableProperty] private bool _showContours = true;
     [ObservableProperty] private bool _showDropLines = true;
+    [ObservableProperty] private bool _showCrosshair = true;
+    [ObservableProperty] private bool _isDarkMode = false;
     [ObservableProperty] private int? _highlightRepCount;
 
     // Stats Display (pure formula-free metrics)
@@ -178,7 +180,9 @@ public sealed partial class MainViewModel : ObservableObject
         ShowWireframe = s.ShowWireframe;
         ShowContours = s.ShowContours;
         ShowDropLines = s.ShowDropLines;
+        ShowCrosshair = s.ShowCrosshair;
         Smoothing = s.Smoothing;
+        IsDarkMode = s.IsDarkMode;
         LegendBrush = Colormap.CreateLegendBrush(SelectedColormap);
         _suppressRebuild = false;
 
@@ -206,8 +210,10 @@ public sealed partial class MainViewModel : ObservableObject
             ShowWireframe = ShowWireframe,
             ShowContours = ShowContours,
             ShowDropLines = ShowDropLines,
+            ShowCrosshair = ShowCrosshair,
             Smoothing = Smoothing,
-            LastExerciseId = SelectedExercise?.Id
+            LastExerciseId = SelectedExercise?.Id,
+            IsDarkMode = IsDarkMode
         });
     }
 
@@ -319,6 +325,18 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnShowWireframeChanged(bool value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnShowContoursChanged(bool value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnShowDropLinesChanged(bool value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
+    partial void OnShowCrosshairChanged(bool value)
+    {
+        if (!_suppressRebuild)
+            SaveSettings();
+    }
+    partial void OnIsDarkModeChanged(bool value)
+    {
+        if (_suppressRebuild) return;
+        App.ApplyTheme(value);
+        ScheduleSurfaceRebuild();
+        SaveSettings();
+    }
     partial void OnHighlightRepCountChanged(int? value) { if (!_suppressRebuild) ScheduleSurfaceRebuild(); }
 
     private void RefreshAvailableRepSlices()
@@ -458,7 +476,8 @@ public sealed partial class MainViewModel : ObservableObject
             ShowPoints: ShowPoints,
             ShowWireframe: ShowWireframe,
             ShowContours: ShowContours,
-            ShowDropLines: ShowDropLines);
+            ShowDropLines: ShowDropLines,
+            IsDarkMode: IsDarkMode);
 
         _ = Task.Run(async () =>
         {
@@ -504,7 +523,7 @@ public sealed partial class MainViewModel : ObservableObject
             SurfaceMode.PointsOnly => "Single Point",
             SurfaceMode.Line => "2-Point Line",
             SurfaceMode.Ribbon => "3D Ribbon (1 axis constant)",
-            SurfaceMode.Surface => $"Smooth TPS Surface ({result.DataPoints.Count} pts)",
+            SurfaceMode.Surface => $"Smooth Surface ({result.DataPoints.Count} pts)",
             _ => "Ready"
         };
 
@@ -558,7 +577,7 @@ public sealed partial class MainViewModel : ObservableObject
         ShowStatus($"Deleted set ({row.DateText}, {row.Reps} reps)");
     }
 
-    public void AddExercise(string name, string muscleGroup, string equipment, string notes)
+    public void AddExercise(string name, string muscleGroup, string notes)
     {
         if (string.IsNullOrWhiteSpace(name)) return;
         var existing = _repo.GetExerciseByName(name);
@@ -573,7 +592,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Name = name.Trim(),
             MuscleGroup = string.IsNullOrWhiteSpace(muscleGroup) ? "Other" : muscleGroup.Trim(),
-            Equipment = string.IsNullOrWhiteSpace(equipment) ? "Barbell" : equipment.Trim(),
+            Equipment = string.Empty,
             Notes = notes.Trim()
         });
         RefreshExerciseList(id);
@@ -625,6 +644,9 @@ public sealed partial class MainViewModel : ObservableObject
         if (Enum.TryParse<WeightUnit>(unitName, out var unit))
             SelectedUnit = unit;
     }
+
+    [RelayCommand]
+    private void ToggleDarkMode() => IsDarkMode = !IsDarkMode;
 
     [RelayCommand]
     private void SetCameraPreset(string presetName)

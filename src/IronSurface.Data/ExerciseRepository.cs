@@ -312,11 +312,15 @@ public sealed class ExerciseRepository
             settings.ShowContours = showCon;
         if (dict.TryGetValue(nameof(AppSettings.ShowDropLines), out var sd) && bool.TryParse(sd, out var showDrop))
             settings.ShowDropLines = showDrop;
+        if (dict.TryGetValue(nameof(AppSettings.ShowCrosshair), out var sch) && bool.TryParse(sch, out var showCross))
+            settings.ShowCrosshair = showCross;
         if (dict.TryGetValue(nameof(AppSettings.Smoothing), out var sm) &&
             double.TryParse(sm, NumberStyles.Float, CultureInfo.InvariantCulture, out var smooth))
             settings.Smoothing = Math.Clamp(smooth, 0, 1);
         if (dict.TryGetValue(nameof(AppSettings.LastExerciseId), out var le) && int.TryParse(le, out var lastId))
             settings.LastExerciseId = lastId;
+        if (dict.TryGetValue(nameof(AppSettings.IsDarkMode), out var dm) && bool.TryParse(dm, out var isDark))
+            settings.IsDarkMode = isDark;
 
         return settings;
     }
@@ -333,8 +337,10 @@ public sealed class ExerciseRepository
             [nameof(AppSettings.ShowWireframe)] = settings.ShowWireframe.ToString(),
             [nameof(AppSettings.ShowContours)] = settings.ShowContours.ToString(),
             [nameof(AppSettings.ShowDropLines)] = settings.ShowDropLines.ToString(),
+            [nameof(AppSettings.ShowCrosshair)] = settings.ShowCrosshair.ToString(),
             [nameof(AppSettings.Smoothing)] = settings.Smoothing.ToString("0.####", CultureInfo.InvariantCulture),
-            [nameof(AppSettings.LastExerciseId)] = settings.LastExerciseId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty
+            [nameof(AppSettings.LastExerciseId)] = settings.LastExerciseId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+            [nameof(AppSettings.IsDarkMode)] = settings.IsDarkMode.ToString()
         };
 
         using var conn = _db.OpenConnection();
