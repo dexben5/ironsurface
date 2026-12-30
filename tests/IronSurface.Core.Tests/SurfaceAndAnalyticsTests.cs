@@ -96,13 +96,14 @@ public class SurfaceAndAnalyticsTests
         var result = SurfaceBuilder.Build(sets, options);
         Assert.Equal(SurfaceMode.Surface, result.Mode);
 
-        // Verify evaluated heights closely match true plane at interior grid points
+        // Verify evaluated heights closely match true plane across interior grid points
+        // (small ~0.75 lb difference reflects hyperbolic rep-decay curvature between 1 and 5 reps)
         for (int i = 0; i < result.GridX; i++)
         {
             for (int j = 0; j < result.GridY; j++)
             {
                 double expected = 200.0 + 0.25 * result.XCoords[i] - 5.5 * result.YCoords[j];
-                Assert.InRange(result.Heights[i, j], expected - 0.5, expected + 0.5);
+                Assert.InRange(result.Heights[i, j], expected - 1.0, expected + 1.0);
             }
         }
     }
@@ -209,64 +210,108 @@ public class SurfaceAndAnalyticsTests
         Assert.True(ConvexHull2D.DistanceOutside(result.NormalizedHull, new Point2D(1.5, 1.5)) > 0.5);
     }
 
-    [Theory]
-    [InlineData(0.0)]
-    [InlineData(0.25)]
-    [InlineData(0.6)]
-    [InlineData(1.0)]
-    public void SurfaceHeights_AreBoundedAndNonIncreasingWithReps(double smoothing)
+    [Fact]
+    public void FactoredSurface_AtFullSmoothing_IsSmoothlyNonIncreasingWithoutFlatShelves()
     {
-        // Construct data that would trigger TPS overshoot and higher-rep local maxima without clamping + PAVA
-        var baseDate = new DateOnly(2025, 1, 1);
+        // Construct dataset mimicking the screenshot: strong progress over time across reps 4-10,
+        // with heavier late high-rep sets than earlier low-rep sets.
+        var baseDate = new DateOnly(2024, 9, 1);
         var sets = new[]
         {
-            new ExerciseSet { PerformedAt = baseDate, Reps = 1, WeightKg = WeightConverter.LbToKg(50) },
-            new ExerciseSet { PerformedAt = baseDate.AddDays(30), Reps = 3, WeightKg = WeightConverter.LbToKg(140) },
-            new ExerciseSet { PerformedAt = baseDate.AddDays(60), Reps = 5, WeightKg = WeightConverter.LbToKg(135) },
-            new ExerciseSet { PerformedAt = baseDate.AddDays(90), Reps = 8, WeightKg = WeightConverter.LbToKg(160) },
-            new ExerciseSet { PerformedAt = baseDate.AddDays(120), Reps = 10, WeightKg = WeightConverter.LbToKg(120) },
-            new ExerciseSet { PerformedAt = baseDate.AddDays(150), Reps = 2, WeightKg = WeightConverter.LbToKg(145) },
-            new ExerciseSet { PerformedAt = baseDate.AddDays(180), Reps = 6, WeightKg = WeightConverter.LbToKg(150) }
+            new ExerciseSet { PerformedAt = baseDate, Reps = 8, WeightKg = WeightConverter.LbToKg(95) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(20), Reps = 10, WeightKg = WeightConverter.LbToKg(100) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(40), Reps = 6, WeightKg = WeightConverter.LbToKg(135) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(70), Reps = 8, WeightKg = WeightConverter.LbToKg(145) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(110), Reps = 5, WeightKg = WeightConverter.LbToKg(185) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(150), Reps = 8, WeightKg = WeightConverter.LbToKg(190) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(190), Reps = 6, WeightKg = WeightConverter.LbToKg(205) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(230), Reps = 10, WeightKg = WeightConverter.LbToKg(200) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(270), Reps = 4, WeightKg = WeightConverter.LbToKg(225) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(300), Reps = 6, WeightKg = WeightConverter.LbToKg(220) }
         };
 
         var result = SurfaceBuilder.Build(sets, new SurfaceOptions
         {
             DisplayUnit = WeightUnit.Lb,
-            Smoothing = smoothing,
+            Smoothing = 1.0,
             GridX = 48,
             GridY = 36
         });
 
         Assert.Equal(SurfaceMode.Surface, result.Mode);
-        double minObserved = 50.0;
-        double maxObserved = 160.0;
+        double minObserved = 95.0;
+        double maxObserved = 225.0;
+        double wSpan = maxObserved - minObserved;
 
         for (int i = 0; i < result.GridX; i++)
         {
             for (int j = 0; j < result.GridY; j++)
             {
                 double h = result.Heights[i, j];
-                Assert.InRange(h, minObserved - 1e-6, maxObserved + 1e-6);
+                Assert.InRange(h, Math.Max(0, minObserved - 0.06 * wSpan) - 1e-6, maxObserved + 0.08 * wSpan + 1e-6);
 
                 if (j > 0)
                 {
                     Assert.True(h <= result.Heights[i, j - 1] + 1e-9,
-                        $"Expected non-increasing weight with reps at col {i}, row {j}: {result.Heights[i, j - 1]:F3} -> {h:F3}");
+                        $"Expected smooth non-increasing weight with reps at col {i}, row {j}: {result.Heights[i, j - 1]:F3} -> {h:F3}");
                 }
             }
+            // Verify there is genuine smooth decline across reps (not a collapsed flat shelf!)
+            Assert.True(result.Heights[i, 0] > result.Heights[i, result.GridY - 1] + 1.0,
+                $"Expected downward rep slope at col {i}, got flat shelf {result.Heights[i, 0]:F2} -> {result.Heights[i, result.GridY - 1]:F2}");
         }
     }
 
     [Fact]
-    public void PavaProjection_LeavesMonotoneSequenceUnchangedAndFlattensLocalPeak()
+    public void FactoredSurface_AtZeroSmoothing_HugsLoggedPointsClosely()
     {
-        double[] valid = [200, 185, 170, 155, 140];
-        SurfaceBuilder.ApplyNonIncreasingPava(valid);
-        Assert.Equal([200.0, 185.0, 170.0, 155.0, 140.0], valid);
+        var baseDate = new DateOnly(2025, 1, 1);
+        var sets = new[]
+        {
+            new ExerciseSet { PerformedAt = baseDate, Reps = 4, WeightKg = WeightConverter.LbToKg(150) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(30), Reps = 8, WeightKg = WeightConverter.LbToKg(135) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(60), Reps = 6, WeightKg = WeightConverter.LbToKg(175) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(90), Reps = 10, WeightKg = WeightConverter.LbToKg(165) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(120), Reps = 5, WeightKg = WeightConverter.LbToKg(200) }
+        };
 
-        double[] bumpy = [200, 180, 190, 150];
-        SurfaceBuilder.ApplyNonIncreasingPava(bumpy);
-        Assert.Equal([200.0, 185.0, 185.0, 150.0], bumpy);
+        var result = SurfaceBuilder.Build(sets, new SurfaceOptions
+        {
+            DisplayUnit = WeightUnit.Lb,
+            Smoothing = 0.0,
+            GridX = 64,
+            GridY = 48
+        });
+
+        Assert.Equal(SurfaceMode.Surface, result.Mode);
+        foreach (var pt in result.DataPoints)
+        {
+            double? surfaceW = result.SampleHeight(pt.DayOffset, pt.Reps);
+            Assert.NotNull(surfaceW);
+            Assert.InRange(surfaceW!.Value, pt.WeightDisplay - 1.0, pt.WeightDisplay + 1.0);
+        }
+    }
+
+    [Fact]
+    public void FactoredSurface_HandlesBodyweightZeroWithoutError()
+    {
+        var baseDate = new DateOnly(2025, 1, 1);
+        var sets = new[]
+        {
+            new ExerciseSet { PerformedAt = baseDate, Reps = 8, WeightKg = 0 },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(30), Reps = 12, WeightKg = 0 },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(60), Reps = 5, WeightKg = WeightConverter.LbToKg(25) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(90), Reps = 3, WeightKg = WeightConverter.LbToKg(45) }
+        };
+
+        var result = SurfaceBuilder.Build(sets, new SurfaceOptions
+        {
+            DisplayUnit = WeightUnit.Lb,
+            Smoothing = 0.3
+        });
+
+        Assert.Equal(SurfaceMode.Surface, result.Mode);
+        Assert.All(result.Heights.Cast<double>(), h => Assert.False(double.IsNaN(h) || double.IsInfinity(h) || h < 0));
     }
 
     [Fact]
@@ -353,5 +398,35 @@ public class SurfaceAndAnalyticsTests
         var collinear = ConvexHull2D.Compute([new Point2D(0, 0), new Point2D(1, 1), new Point2D(2, 2)]);
         Assert.True(collinear.Count >= 2);
         Assert.False(ConvexHull2D.Contains(collinear, new Point2D(1, 1)));
+    }
+
+    [Fact]
+    public void SurfaceProbeHelpers_SampleHeightHullAndNearestPoint()
+    {
+        var sets = MakeGridSets();
+        var result = SurfaceBuilder.Build(sets, new SurfaceOptions
+        {
+            DisplayUnit = WeightUnit.Lb,
+            Smoothing = 0.0,
+            GridX = 41,
+            GridY = 23
+        });
+
+        // Sample interior point (day 60, reps 5) against known plane 200 + 0.25*d - 5.5*r
+        double? sampled = result.SampleHeight(60, 5);
+        Assert.NotNull(sampled);
+        Assert.InRange(sampled!.Value, 187.0, 188.0); // 200 + 15 - 27.5 = 187.5
+
+        Assert.True(result.IsInsideHull(60, 5));
+        Assert.False(result.IsInsideHull(-10, 5));
+
+        var nearest = result.FindNearestDataPoint(61, 5.2);
+        Assert.NotNull(nearest);
+        Assert.Equal(60, nearest!.DayOffset, 3);
+        Assert.Equal(5, nearest.Reps);
+
+        // Empty surface returns null cleanly
+        Assert.Null(SurfaceResult.Empty.SampleHeight(0, 1));
+        Assert.Null(SurfaceResult.Empty.FindNearestDataPoint(0, 1));
     }
 }

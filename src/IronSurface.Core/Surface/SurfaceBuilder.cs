@@ -71,12 +71,10 @@ public static class SurfaceBuilder
             return BuildRibbon(points, minDate, maxDate, minDay, maxDay, minReps, maxReps, rawMinW, rawMaxW, flatReps, ribbonLambda, options);
         }
 
-        // Subsample gently if an exercise has an enormous history so TPS stays instantaneous
+        // Subsample gently if an exercise has an enormous history so fitting stays instantaneous
         var solverPoints = points.Count > MaxSolverPoints
             ? BinDownsample(points, options.Aggregation)
             : points;
-
-        double lambda = SmoothingToLambda(options.Smoothing, solverPoints.Count);
 
         var normPts = solverPoints.Select(p => (
             X: (p.DayOffset - minDay) / daySpan,
@@ -84,12 +82,20 @@ public static class SurfaceBuilder
             Z: p.WeightDisplay
         )).ToList();
 
-        var interpolator = TpsRbfInterpolator.Fit(normPts, lambda);
-        if (interpolator == null)
+        // Primary model: factored strength trend S(t) * rep-decay d(r; k) + regularized smooth residual.
+        // Eliminates both unphysical TPS overshoot peaks and artificial flat PAVA terraces.
+        var factored = FactoredSurfaceModel.Fit(normPts, options.Smoothing, repSpan, wSpan);
+        TpsRbfInterpolator? fallbackTps = null;
+        if (factored == null)
         {
-            // Numerically collinear points (e.g., strictly diagonal line in date-rep space)
-            bool varyDate = daySpan >= repSpan;
-            return BuildRibbon(points, minDate, maxDate, minDay, maxDay, minReps, maxReps, rawMinW, rawMaxW, varyDate, lambda, options);
+            double lambda = SmoothingToLambda(options.Smoothing, solverPoints.Count);
+            fallbackTps = TpsRbfInterpolator.Fit(normPts, lambda);
+            if (fallbackTps == null)
+            {
+                // Numerically collinear points (e.g., strictly diagonal line in date-rep space)
+                bool varyDate = daySpan >= repSpan;
+                return BuildRibbon(points, minDate, maxDate, minDay, maxDay, minReps, maxReps, rawMinW, rawMaxW, varyDate, lambda, options);
+            }
         }
 
         int gx = Math.Max(8, options.GridX);
@@ -108,28 +114,21 @@ public static class SurfaceBuilder
         var confidence = new double[gx, gy];
         var inHull = new bool[gx, gy];
 
-        // Strictly bound fitted surface to the real observed weight range so TPS never invents
-        // phantom PR peaks or dives disconnected from logged sets.
-        double clampLo = Math.Max(0, rawMinW);
-        double clampHi = Math.Max(clampLo, rawMaxW);
+        // Gentle physical margin avoids flat clipping caps at the heaviest logged set
+        // while still preventing runaway extrapolation peaks/dives.
+        double clampLo = Math.Max(0, rawMinW - 0.06 * wSpan);
+        double clampHi = rawMaxW + 0.08 * wSpan;
 
-        var colBuffer = new double[gy];
         for (int i = 0; i < gx; i++)
         {
             double nx = (double)i / (gx - 1);
             for (int j = 0; j < gy; j++)
             {
                 double ny = (double)j / (gy - 1);
-                colBuffer[j] = Math.Clamp(interpolator.Evaluate(nx, ny), clampLo, clampHi);
-            }
-
-            // Enforce biomechanically consistent non-increasing weight as reps increase on any given date
-            // using Pool Adjacent Violators (PAVA). Already-monotone curves are left completely unchanged.
-            ApplyNonIncreasingPava(colBuffer);
-
-            for (int j = 0; j < gy; j++)
-            {
-                heights[i, j] = colBuffer[j];
+                double rawZ = factored != null
+                    ? factored.Evaluate(nx, ny)
+                    : fallbackTps!.Evaluate(nx, ny);
+                heights[i, j] = Math.Clamp(rawZ, clampLo, clampHi);
             }
         }
 
@@ -248,8 +247,9 @@ public static class SurfaceBuilder
         var confidence = new double[gx, gy];
         var inHull = new bool[gx, gy];
 
-        double clampLo = Math.Max(0, rawMinW);
-        double clampHi = Math.Max(clampLo, rawMaxW);
+        double wSpan = Math.Max(1.0, rawMaxW - rawMinW);
+        double clampLo = Math.Max(0, rawMinW - 0.05 * wSpan);
+        double clampHi = rawMaxW + 0.05 * wSpan;
 
         if (varyAlongDate)
         {
@@ -265,24 +265,12 @@ public static class SurfaceBuilder
         double surfMin = rawMinW;
         double surfMax = rawMaxW;
 
-        var repProfile = !varyAlongDate ? new double[gy] : null;
-        if (repProfile != null)
-        {
-            for (int j = 0; j < gy; j++)
-            {
-                double nt = (double)j / (gy - 1);
-                repProfile[j] = Math.Clamp(curve(nt), clampLo, clampHi);
-            }
-            ApplyNonIncreasingPava(repProfile);
-        }
-
         for (int i = 0; i < gx; i++)
         {
             for (int j = 0; j < gy; j++)
             {
-                double z = repProfile != null
-                    ? repProfile[j]
-                    : Math.Clamp(curve((double)i / (gx - 1)), clampLo, clampHi);
+                double nt = varyAlongDate ? (double)i / (gx - 1) : (double)j / (gy - 1);
+                double z = Math.Clamp(curve(nt), clampLo, clampHi);
                 heights[i, j] = z;
                 confidence[i, j] = 0.92;
                 inHull[i, j] = true;
@@ -346,44 +334,6 @@ public static class SurfaceBuilder
         double densityScale = Math.Max(0.4, pointCount / 20.0);
         double blend = Math.Pow(densityScale, s); // 1.0 near tight fit, full scaling when smoothing > 0
         return baseLambda * blend;
-    }
-
-    /// <summary>
-    /// Projects <paramref name="values"/> onto the closest non-increasing sequence (L2 norm)
-    /// using the Pool Adjacent Violators Algorithm (PAVA). O(n) time; exact no-op when already non-increasing.
-    /// </summary>
-    internal static void ApplyNonIncreasingPava(double[] values)
-    {
-        int n = values.Length;
-        if (n <= 1) return;
-
-        // Maintain stack of pooled blocks: (sum, count, startIndex)
-        var blockSum = new double[n];
-        var blockCount = new int[n];
-        int top = -1;
-
-        for (int i = 0; i < n; i++)
-        {
-            top++;
-            blockSum[top] = values[i];
-            blockCount[top] = 1;
-
-            // Merge while previous block's average is strictly less than current block's average
-            while (top > 0 && (blockSum[top - 1] / blockCount[top - 1]) < (blockSum[top] / blockCount[top]))
-            {
-                blockSum[top - 1] += blockSum[top];
-                blockCount[top - 1] += blockCount[top];
-                top--;
-            }
-        }
-
-        int writeIdx = 0;
-        for (int b = 0; b <= top; b++)
-        {
-            double avg = blockSum[b] / blockCount[b];
-            for (int k = 0; k < blockCount[b]; k++)
-                values[writeIdx++] = avg;
-        }
     }
 
     private static double SampleGridBilinear(double[,] grid, double nx, double ny)
