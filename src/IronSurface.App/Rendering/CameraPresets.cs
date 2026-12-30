@@ -27,7 +27,7 @@ public static class CameraPresets
             CameraPreset.SideRepsWeight => new Point3D(25.5, center.Y, center.Z + 0.6),
             // Top-down heat map view of X (Date) vs Y (Reps)
             CameraPreset.TopDateReps => new Point3D(center.X, center.Y - 0.1, 22.0),
-            _ => new Point3D(-6.2, -13.5, 11.2)
+            _ => new Point3D(1.8, -15.2, 10.8)
         };
 
         var look = center - pos;

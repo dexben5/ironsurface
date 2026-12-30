@@ -239,8 +239,7 @@ public static class SurfaceSceneBuilder
         bool useFade = options.Extrapolation == ExtrapolationMode.ConfidenceFade &&
                        result.Mode == SurfaceMode.Surface &&
                        result.NormalizedHull.Count >= 3;
-        const double sigma = 0.16;
-        const double twoSigmaSq = 2.0 * sigma * sigma;
+        const double twoSigmaSq = 2.0 * SurfaceBuilder.ConfidenceSigma * SurfaceBuilder.ConfidenceSigma;
 
         for (int py = 0; py < texH; py++)
         {

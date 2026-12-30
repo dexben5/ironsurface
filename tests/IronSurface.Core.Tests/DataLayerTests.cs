@@ -176,4 +176,56 @@ public class DataLayerTests
             if (File.Exists(path)) File.Delete(path);
         }
     }
+
+    [Fact]
+    public void CsvImport_MultilineNotesDuplicatesAndEquipmentInference_WorkCorrectly()
+    {
+        var (_, repo, path) = CreateTempRepo();
+        string csvPath = Path.Combine(System.IO.Path.GetTempPath(), $"ironsurface_dup_{Guid.NewGuid():N}.csv");
+        try
+        {
+            const string csv = "Date,Exercise,Category,Weight,Weight Unit,Reps,Comment\n" +
+                               "2026-01-10,Dumbbell Incline Press,Chest,60,lbs,8,\"Line 1\nLine 2\"\n" +
+                               "2026-01-10,Dumbbell Incline Press,Chest,60,lbs,8,\"Line 1\nLine 2\"\n" +
+                               "2026-01-11,Cable Lateral Raise,Shoulders,20,lbs,12,\"\"\n" +
+                               "2026-01-12,Pull Up,Back,0,lbs,10,\"\"\n";
+            File.WriteAllText(csvPath, csv);
+
+            var first = CsvInterop.ImportFromCsv(csvPath, repo, WeightUnit.Lb);
+            Assert.Equal(3, first.ExercisesCreated);
+            Assert.Equal(4, first.SetsImported); // Both identical sets on same day preserved
+            Assert.Equal(0, first.RowsSkipped);
+
+            var dbPress = repo.GetExerciseByName("Dumbbell Incline Press")!;
+            Assert.Equal("Dumbbell", dbPress.Equipment);
+            var dbSets = repo.GetSetsForExercise(dbPress.Id);
+            Assert.Equal(2, dbSets.Count);
+            Assert.Contains("Line 1", dbSets[0].Notes);
+            Assert.Contains("Line 2", dbSets[0].Notes);
+
+            Assert.Equal("Cable", repo.GetExerciseByName("Cable Lateral Raise")!.Equipment);
+            Assert.Equal("Bodyweight", repo.GetExerciseByName("Pull Up")!.Equipment);
+
+            // Re-importing the exact same file skips all 4 existing rows
+            var second = CsvInterop.ImportFromCsv(csvPath, repo, WeightUnit.Lb);
+            Assert.Equal(0, second.ExercisesCreated);
+            Assert.Equal(0, second.SetsImported);
+            Assert.Equal(4, second.RowsSkipped);
+            Assert.Equal(4, repo.GetDatasetSummary().TotalSets);
+
+            // UpdateExercise persists rename & metadata changes
+            dbPress.Name = "Incline DB Press";
+            dbPress.MuscleGroup = "Upper Chest";
+            repo.UpdateExercise(dbPress);
+            var updated = repo.GetExerciseByName("Incline DB Press");
+            Assert.NotNull(updated);
+            Assert.Equal("Upper Chest", updated!.MuscleGroup);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(csvPath)) File.Delete(csvPath);
+        }
+    }
 }

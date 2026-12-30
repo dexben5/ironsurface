@@ -37,6 +37,8 @@ public sealed partial class MainViewModel : ObservableObject
     private List<ExerciseSet> _currentSets = [];
     private CancellationTokenSource? _rebuildCts;
     private readonly DispatcherTimer _statusResetTimer;
+    private readonly DispatcherTimer _settingsSaveTimer;
+    private bool _settingsDirty;
     private string _ambientStatusText = "No workouts logged yet";
     private bool _suppressRebuild;
     private bool _suppressSelectionReload;
@@ -119,6 +121,14 @@ public sealed partial class MainViewModel : ObservableObject
             StatusText = _ambientStatusText;
         };
 
+        _settingsSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _settingsSaveTimer.Tick += (_, _) =>
+        {
+            _settingsSaveTimer.Stop();
+            if (_settingsDirty)
+                SaveSettings();
+        };
+
         LoadInitialState();
     }
 
@@ -175,8 +185,17 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshExerciseList(s.LastExerciseId);
     }
 
+    private void ScheduleSaveSettings()
+    {
+        _settingsDirty = true;
+        _settingsSaveTimer.Stop();
+        _settingsSaveTimer.Start();
+    }
+
     public void SaveSettings()
     {
+        _settingsSaveTimer.Stop();
+        _settingsDirty = false;
         _repo.SaveSettings(new AppSettings
         {
             PreferredUnit = SelectedUnit,
@@ -295,12 +314,26 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSelectedExtrapolationChanged(ExtrapolationMode value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnSelectedAggregationChanged(SurfaceAggregation value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnSelectedDateRangeChanged(DateRangeFilter value) { if (!_suppressRebuild) ScheduleSurfaceRebuild(); }
-    partial void OnSmoothingChanged(double value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(debounceMs: 45); SaveSettings(); } }
+    partial void OnSmoothingChanged(double value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(debounceMs: 45); ScheduleSaveSettings(); } }
     partial void OnShowPointsChanged(bool value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnShowWireframeChanged(bool value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnShowContoursChanged(bool value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnShowDropLinesChanged(bool value) { if (!_suppressRebuild) { ScheduleSurfaceRebuild(); SaveSettings(); } }
     partial void OnHighlightRepCountChanged(int? value) { if (!_suppressRebuild) ScheduleSurfaceRebuild(); }
+
+    private void RefreshAvailableRepSlices()
+    {
+        var prevHighlight = HighlightRepCount;
+        AvailableRepSlices.Clear();
+        AvailableRepSlices.Add(null);
+        foreach (var r in _currentSets.Where(s => s.Reps > 0).Select(s => s.Reps).Distinct().OrderBy(x => x))
+            AvailableRepSlices.Add(r);
+
+        if (prevHighlight.HasValue && AvailableRepSlices.Contains(prevHighlight.Value))
+            HighlightRepCount = prevHighlight;
+        else
+            HighlightRepCount = null;
+    }
 
     private void LoadSelectedExerciseSets()
     {
@@ -315,18 +348,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         _currentSets = _repo.GetSetsForExercise(SelectedExercise.Id);
-
-        // Populate available rep slices for the iso-rep curve highlight
-        var prevHighlight = HighlightRepCount;
-        AvailableRepSlices.Clear();
-        AvailableRepSlices.Add(null);
-        foreach (var r in _currentSets.Where(s => s.Reps > 0).Select(s => s.Reps).Distinct().OrderBy(x => x))
-            AvailableRepSlices.Add(r);
-
-        if (prevHighlight.HasValue && AvailableRepSlices.Contains(prevHighlight.Value))
-            HighlightRepCount = prevHighlight;
-        else
-            HighlightRepCount = null;
+        RefreshAvailableRepSlices();
 
         RefreshHistoryRows();
         UpdateStatsDisplay();
@@ -345,8 +367,10 @@ public sealed partial class MainViewModel : ObservableObject
     private void OnSetRowEdited(ExerciseSet updated)
     {
         _repo.UpdateSet(updated);
+        RefreshAvailableRepSlices();
         UpdateStatsDisplay();
         RefreshSidebarCountsOnly();
+        RefreshAmbientStatus();
         ScheduleSurfaceRebuild(debounceMs: 60);
         ShowStatus($"Updated set ({updated.PerformedAt:yyyy-MM-dd}, {updated.Reps} reps)");
     }
@@ -359,15 +383,8 @@ public sealed partial class MainViewModel : ObservableObject
         var updatedSummary = _allSummaries.FirstOrDefault(s => s.Exercise.Id == id);
         if (updatedSummary != null)
         {
-            int idx = FilteredExercises.IndexOf(SelectedExercise);
-            if (idx >= 0)
-            {
-                _suppressRebuild = true;
-                var replacement = new ExerciseItemViewModel(updatedSummary, SelectedUnit);
-                FilteredExercises[idx] = replacement;
-                SelectedExercise = replacement;
-                _suppressRebuild = false;
-            }
+            // Update in place so ListBox selection and scroll position stay intact
+            SelectedExercise.UpdateFrom(updatedSummary, SelectedUnit);
         }
     }
 
@@ -443,22 +460,33 @@ public sealed partial class MainViewModel : ObservableObject
             ShowContours: ShowContours,
             ShowDropLines: ShowDropLines);
 
-        Task.Run(async () =>
+        _ = Task.Run(async () =>
         {
-            if (debounceMs > 0)
-                await Task.Delay(debounceMs, token).ConfigureAwait(false);
-            if (token.IsCancellationRequested) return;
-
-            var surfaceResult = SurfaceBuilder.Build(setsSnapshot, surfOpts);
-            if (token.IsCancellationRequested) return;
-
-            Application.Current.Dispatcher.Invoke(() =>
+            try
             {
+                if (debounceMs > 0)
+                    await Task.Delay(debounceMs, token).ConfigureAwait(false);
                 if (token.IsCancellationRequested) return;
-                var scene = SurfaceSceneBuilder.Build(surfaceResult, renderOpts);
-                ApplySurfaceMetadata(surfaceResult);
-                SceneUpdated?.Invoke(scene, surfaceResult);
-            });
+
+                var surfaceResult = SurfaceBuilder.Build(setsSnapshot, surfOpts);
+                if (token.IsCancellationRequested) return;
+
+                var dispatcher = Application.Current?.Dispatcher;
+                if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                    return;
+
+                await dispatcher.InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested) return;
+                    var scene = SurfaceSceneBuilder.Build(surfaceResult, renderOpts);
+                    ApplySurfaceMetadata(surfaceResult);
+                    SceneUpdated?.Invoke(scene, surfaceResult);
+                }, DispatcherPriority.Normal, token);
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected when superseded by a newer rebuild request or window close
+            }
         }, token);
     }
 
@@ -526,6 +554,7 @@ public sealed partial class MainViewModel : ObservableObject
         _repo.DeleteSet(row.Id);
         LoadSelectedExerciseSets();
         RefreshSidebarCountsOnly();
+        RefreshAmbientStatus();
         ShowStatus($"Deleted set ({row.DateText}, {row.Reps} reps)");
     }
 

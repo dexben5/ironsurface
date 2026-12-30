@@ -321,6 +321,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnDeleteSetClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SetRowViewModel row }) return;
+
+        var res = MessageBox.Show(
+            this,
+            $"Delete set ({row.DateText}, {row.Reps} reps @ {row.WeightDisplay:0.#} {_vm.UnitLabel})?",
+            "Confirm Delete Set",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+
+        if (res == MessageBoxResult.Yes)
+            _vm.DeleteSetCommand.Execute(row);
+    }
+
     private void OnDeleteExerciseClick(object sender, RoutedEventArgs e)
     {
         var selected = _vm.GetSelectedExercises();
@@ -407,18 +422,27 @@ public partial class MainWindow : Window
 
         try
         {
-            int w = Math.Max(1, (int)Math.Round(Viewport.ActualWidth));
-            int h = Math.Max(1, (int)Math.Round(Viewport.ActualHeight));
-            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            var previousTooltipVis = PointTooltip.Visibility;
+            PointTooltip.Visibility = Visibility.Collapsed;
 
-            // Paint light background behind the transparent viewport snapshot
+            var dpi = VisualTreeHelper.GetDpi(this);
+            int logicalW = Math.Max(1, (int)Math.Round(Viewport.ActualWidth));
+            int logicalH = Math.Max(1, (int)Math.Round(Viewport.ActualHeight));
+            int pixelW = Math.Max(1, (int)Math.Round(logicalW * dpi.DpiScaleX));
+            int pixelH = Math.Max(1, (int)Math.Round(logicalH * dpi.DpiScaleY));
+
+            var rtb = new RenderTargetBitmap(pixelW, pixelH, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+
+            // Paint light background behind the transparent viewport snapshot at native display DPI
             var visual = new DrawingVisual();
             using (var ctx = visual.RenderOpen())
             {
-                ctx.DrawRectangle(new SolidColorBrush(Color.FromRgb(243, 246, 250)), null, new Rect(0, 0, w, h));
-                ctx.DrawRectangle(new VisualBrush(Viewport), null, new Rect(0, 0, w, h));
+                ctx.DrawRectangle(new SolidColorBrush(Color.FromRgb(243, 246, 250)), null, new Rect(0, 0, logicalW, logicalH));
+                ctx.DrawRectangle(new VisualBrush(Viewport), null, new Rect(0, 0, logicalW, logicalH));
             }
             rtb.Render(visual);
+
+            PointTooltip.Visibility = previousTooltipVis;
 
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(rtb));

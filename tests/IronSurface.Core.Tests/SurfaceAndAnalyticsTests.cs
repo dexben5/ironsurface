@@ -208,4 +208,150 @@ public class SurfaceAndAnalyticsTests
         Assert.Equal(0.0, ConvexHull2D.DistanceOutside(result.NormalizedHull, centroid), 6);
         Assert.True(ConvexHull2D.DistanceOutside(result.NormalizedHull, new Point2D(1.5, 1.5)) > 0.5);
     }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.25)]
+    [InlineData(0.6)]
+    [InlineData(1.0)]
+    public void SurfaceHeights_AreBoundedAndNonIncreasingWithReps(double smoothing)
+    {
+        // Construct data that would trigger TPS overshoot and higher-rep local maxima without clamping + PAVA
+        var baseDate = new DateOnly(2025, 1, 1);
+        var sets = new[]
+        {
+            new ExerciseSet { PerformedAt = baseDate, Reps = 1, WeightKg = WeightConverter.LbToKg(50) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(30), Reps = 3, WeightKg = WeightConverter.LbToKg(140) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(60), Reps = 5, WeightKg = WeightConverter.LbToKg(135) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(90), Reps = 8, WeightKg = WeightConverter.LbToKg(160) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(120), Reps = 10, WeightKg = WeightConverter.LbToKg(120) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(150), Reps = 2, WeightKg = WeightConverter.LbToKg(145) },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(180), Reps = 6, WeightKg = WeightConverter.LbToKg(150) }
+        };
+
+        var result = SurfaceBuilder.Build(sets, new SurfaceOptions
+        {
+            DisplayUnit = WeightUnit.Lb,
+            Smoothing = smoothing,
+            GridX = 48,
+            GridY = 36
+        });
+
+        Assert.Equal(SurfaceMode.Surface, result.Mode);
+        double minObserved = 50.0;
+        double maxObserved = 160.0;
+
+        for (int i = 0; i < result.GridX; i++)
+        {
+            for (int j = 0; j < result.GridY; j++)
+            {
+                double h = result.Heights[i, j];
+                Assert.InRange(h, minObserved - 1e-6, maxObserved + 1e-6);
+
+                if (j > 0)
+                {
+                    Assert.True(h <= result.Heights[i, j - 1] + 1e-9,
+                        $"Expected non-increasing weight with reps at col {i}, row {j}: {result.Heights[i, j - 1]:F3} -> {h:F3}");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void PavaProjection_LeavesMonotoneSequenceUnchangedAndFlattensLocalPeak()
+    {
+        double[] valid = [200, 185, 170, 155, 140];
+        SurfaceBuilder.ApplyNonIncreasingPava(valid);
+        Assert.Equal([200.0, 185.0, 170.0, 155.0, 140.0], valid);
+
+        double[] bumpy = [200, 180, 190, 150];
+        SurfaceBuilder.ApplyNonIncreasingPava(bumpy);
+        Assert.Equal([200.0, 185.0, 185.0, 150.0], bumpy);
+    }
+
+    [Fact]
+    public void SmoothingToLambda_ScalesWithDensityWhenSmoothingPositive()
+    {
+        Assert.Equal(SurfaceBuilder.SmoothingToLambda(0.0, 10), SurfaceBuilder.SmoothingToLambda(0.0, 300), 10);
+        Assert.True(SurfaceBuilder.SmoothingToLambda(0.5, 200) > SurfaceBuilder.SmoothingToLambda(0.5, 20));
+    }
+
+    [Fact]
+    public void IsoRepCurve_RespectsConvexHullClipAndRibbonMode()
+    {
+        // Triangle where rep=1 only exists at day=0
+        var baseDate = new DateOnly(2025, 1, 1);
+        var triSets = new[]
+        {
+            new ExerciseSet { PerformedAt = baseDate, Reps = 1, WeightKg = 100 },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(100), Reps = 10, WeightKg = 60 },
+            new ExerciseSet { PerformedAt = baseDate.AddDays(200), Reps = 5, WeightKg = 90 }
+        };
+
+        var clipped = SurfaceBuilder.Build(triSets, new SurfaceOptions
+        {
+            DisplayUnit = WeightUnit.Kg,
+            Extrapolation = ExtrapolationMode.ConvexHullClip,
+            HighlightRepCount = 1
+        });
+        var unclipped = SurfaceBuilder.Build(triSets, new SurfaceOptions
+        {
+            DisplayUnit = WeightUnit.Kg,
+            Extrapolation = ExtrapolationMode.FullSurface,
+            HighlightRepCount = 1
+        });
+        Assert.True(clipped.IsoRepCurve.Count < unclipped.IsoRepCurve.Count);
+
+        // Ribbon mode along date now produces an IsoRepCurve for the active rep count
+        var ribbonSets = Enumerable.Range(0, 5).Select(i => new ExerciseSet
+        {
+            PerformedAt = baseDate.AddDays(i * 10),
+            Reps = 5,
+            WeightKg = 60 + i * 2
+        }).ToList();
+        var ribbon = SurfaceBuilder.Build(ribbonSets, new SurfaceOptions
+        {
+            DisplayUnit = WeightUnit.Kg,
+            HighlightRepCount = 5
+        });
+        Assert.Equal(SurfaceMode.Ribbon, ribbon.Mode);
+        Assert.NotEmpty(ribbon.IsoRepCurve);
+    }
+
+    [Fact]
+    public void BinDownsample_ComputesWeightedAverageAndPreservesSetCount()
+    {
+        var baseDate = new DateOnly(2025, 1, 1);
+        var pts = new[]
+        {
+            new DataPoint3D(baseDate, 0, 5, 100, 100, 1, new ExerciseSet()),
+            new DataPoint3D(baseDate.AddDays(1), 1, 5, 120, 120, 3, new ExerciseSet()),
+            new DataPoint3D(baseDate.AddDays(100), 100, 5, 150, 150, 1, new ExerciseSet())
+        };
+
+        var down = SurfaceBuilder.BinDownsample(pts, SurfaceAggregation.AverageWeight);
+        var firstBin = down.OrderBy(p => p.DayOffset).First();
+        Assert.Equal(4, firstBin.SetCount);
+        Assert.Equal(0.75, firstBin.DayOffset, 6);
+        Assert.Equal(115.0, firstBin.WeightKg, 6);
+    }
+
+    [Fact]
+    public void ContourBuilder_HandlesSaddleAndConvexHullHandlesCollinear()
+    {
+        // Saddle pattern triggers marching-squares ambiguous codes 5 and 10
+        double[] x = [0, 1];
+        double[] y = [0, 1];
+        double[,] heights =
+        {
+            { 10, 0 },
+            { 0, 10 }
+        };
+        var segments = ContourBuilder.Build(x, y, heights, targetLines: 2);
+        Assert.Equal(2, segments.Count);
+
+        var collinear = ConvexHull2D.Compute([new Point2D(0, 0), new Point2D(1, 1), new Point2D(2, 2)]);
+        Assert.True(collinear.Count >= 2);
+        Assert.False(ConvexHull2D.Contains(collinear, new Point2D(1, 1)));
+    }
 }

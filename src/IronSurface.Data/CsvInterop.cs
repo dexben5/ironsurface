@@ -41,10 +41,11 @@ public static class CsvInterop
         WeightUnit defaultUnit,
         string? fallbackExerciseName = null)
     {
-        var lines = File.ReadAllLines(filePath);
-        if (lines.Length < 2) return new CsvImportResult(0, 0, 0);
+        var content = File.ReadAllText(filePath);
+        var records = ParseCsvRecords(content);
+        if (records.Count < 2) return new CsvImportResult(0, 0, 0);
 
-        var headers = ParseCsvLine(lines[0]).Select(h => h.Trim().ToLowerInvariant()).ToList();
+        var headers = records[0].Select(h => h.Trim().ToLowerInvariant()).ToList();
 
         int idxDate = FindColumn(headers, "date", "performedat", "performed_at");
         int idxExercise = FindColumn(headers, "exercise", "exercise name", "exercise_title", "movement", "lift");
@@ -57,18 +58,19 @@ public static class CsvInterop
         if (idxDate < 0 || idxReps < 0 || idxWeight < 0)
             throw new InvalidOperationException("CSV must contain at least Date, Reps, and Weight columns.");
 
-        bool headerImpliesKg = idxWeight >= 0 && headers[idxWeight].Contains("kg");
-        bool headerImpliesLb = idxWeight >= 0 && headers[idxWeight].Contains("lb");
+        bool headerImpliesKg = idxWeight >= 0 && IsUnitTokenPresent(headers[idxWeight], "kg", "kgs", "kilogram", "kilograms");
+        bool headerImpliesLb = idxWeight >= 0 && IsUnitTokenPresent(headers[idxWeight], "lb", "lbs", "pound", "pounds");
 
         var exerciseCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var existingSetCountsByExercise = new Dictionary<int, Dictionary<SetDuplicateKey, int>>();
         var pendingSets = new List<ExerciseSet>();
         int createdExercises = 0;
         int skipped = 0;
 
-        for (int i = 1; i < lines.Length; i++)
+        for (int i = 1; i < records.Count; i++)
         {
-            if (string.IsNullOrWhiteSpace(lines[i])) continue;
-            var cols = ParseCsvLine(lines[i]);
+            var cols = records[i];
+            if (cols.All(string.IsNullOrWhiteSpace)) continue;
 
             string? dateStr = GetCol(cols, idxDate);
             string? repsStr = GetCol(cols, idxReps);
@@ -96,6 +98,7 @@ public static class CsvInterop
                 if (existing != null)
                 {
                     exerciseId = existing.Id;
+                    existingSetCountsByExercise[exerciseId] = BuildExistingSetCounts(repo.GetSetsForExercise(exerciseId));
                 }
                 else
                 {
@@ -104,8 +107,9 @@ public static class CsvInterop
                     {
                         Name = exName,
                         MuscleGroup = string.IsNullOrWhiteSpace(muscle) ? "Other" : muscle.Trim(),
-                        Equipment = "Barbell"
+                        Equipment = InferEquipment(exName)
                     });
+                    existingSetCountsByExercise[exerciseId] = new Dictionary<SetDuplicateKey, int>();
                     createdExercises++;
                 }
                 exerciseCache[exName] = exerciseId;
@@ -123,13 +127,27 @@ public static class CsvInterop
                 else if (u is "lb" or "lbs" or "pound" or "pounds") rowUnit = WeightUnit.Lb;
             }
 
+            double weightKg = WeightConverter.ToKg(weightVal, rowUnit);
+            string notes = GetCol(cols, idxNotes)?.Trim() ?? string.Empty;
+
+            // Count-based deduplication: skip rows that already existed before this import
+            // while preserving multiple identical sets from the same workout inside the CSV.
+            var key = new SetDuplicateKey(date, reps, Math.Round(weightKg, 3), notes);
+            var counts = existingSetCountsByExercise[exerciseId];
+            if (counts.TryGetValue(key, out int remaining) && remaining > 0)
+            {
+                counts[key] = remaining - 1;
+                skipped++;
+                continue;
+            }
+
             pendingSets.Add(new ExerciseSet
             {
                 ExerciseId = exerciseId,
                 PerformedAt = date,
                 Reps = reps,
-                WeightKg = WeightConverter.ToKg(weightVal, rowUnit),
-                Notes = GetCol(cols, idxNotes)?.Trim() ?? string.Empty
+                WeightKg = weightKg,
+                Notes = notes
             });
         }
 
@@ -137,6 +155,43 @@ public static class CsvInterop
             repo.AddSetsBatch(pendingSets);
 
         return new CsvImportResult(createdExercises, pendingSets.Count, skipped);
+    }
+
+    private readonly record struct SetDuplicateKey(DateOnly Date, int Reps, double RoundedWeightKg, string Notes);
+
+    private static Dictionary<SetDuplicateKey, int> BuildExistingSetCounts(IEnumerable<ExerciseSet> existingSets)
+    {
+        var counts = new Dictionary<SetDuplicateKey, int>();
+        foreach (var s in existingSets)
+        {
+            var key = new SetDuplicateKey(s.PerformedAt, s.Reps, Math.Round(s.WeightKg, 3), s.Notes?.Trim() ?? string.Empty);
+            counts[key] = counts.TryGetValue(key, out int c) ? c + 1 : 1;
+        }
+        return counts;
+    }
+
+    private static bool IsUnitTokenPresent(string header, params string[] tokens)
+    {
+        var parts = header.Split([' ', '_', '-', '(', ')', '/', '[', ']'], StringSplitOptions.RemoveEmptyEntries);
+        return parts.Any(p => tokens.Contains(p, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static string InferEquipment(string exerciseName)
+    {
+        string n = exerciseName.ToLowerInvariant();
+        if (n.Contains("dumbbell") || n.Contains(" db ") || n.StartsWith("db ")) return "Dumbbell";
+        if (n.Contains("kettlebell") || n.Contains(" kb ") || n.StartsWith("kb ")) return "Kettlebell";
+        if (n.Contains("cable") || n.Contains("pulldown") || n.Contains("pushdown") || n.Contains("face pull")) return "Cable";
+        if (n.Contains("machine") || n.Contains("smith") || n.Contains("leg press") || n.Contains("hack squat") ||
+            n.Contains("pec deck") || n.Contains("chest press") || n.Contains("leg extension") || n.Contains("leg curl") ||
+            n.Contains("seated calf")) return "Machine";
+        if (n.Contains("barbell") || n.Contains(" bb ") || n.StartsWith("bb ") ||
+            n.Contains("deadlift") || n.Contains("back squat") || n.Contains("front squat") || n.Contains("bench press") ||
+            n.Contains("overhead press")) return "Barbell";
+        if (n.Contains("pull up") || n.Contains("pull-up") || n.Contains("chin up") || n.Contains("chin-up") ||
+            n.Contains("push up") || n.Contains("push-up") || n.Contains("dip") || n.Contains("bodyweight") ||
+            n.Contains("plank") || n.Contains("hanging")) return "Bodyweight";
+        return "Other";
     }
 
     private static bool TryParseDate(string? text, out DateOnly date)
@@ -176,20 +231,24 @@ public static class CsvInterop
         return value;
     }
 
-    private static List<string> ParseCsvLine(string line)
+    /// <summary>
+    /// RFC-4180 CSV parser that handles quoted fields containing commas, escaped quotes, and embedded newlines.
+    /// </summary>
+    private static List<List<string>> ParseCsvRecords(string content)
     {
-        var result = new List<string>();
+        var records = new List<List<string>>();
+        var row = new List<string>();
         var current = new StringBuilder();
         bool inQuotes = false;
 
-        for (int i = 0; i < line.Length; i++)
+        for (int i = 0; i < content.Length; i++)
         {
-            char c = line[i];
+            char c = content[i];
             if (inQuotes)
             {
                 if (c == '"')
                 {
-                    if (i + 1 < line.Length && line[i + 1] == '"')
+                    if (i + 1 < content.Length && content[i + 1] == '"')
                     {
                         current.Append('"');
                         i++;
@@ -207,11 +266,22 @@ public static class CsvInterop
             else
             {
                 if (c == '"')
+                {
                     inQuotes = true;
+                }
                 else if (c == ',')
                 {
-                    result.Add(current.ToString());
+                    row.Add(current.ToString());
                     current.Clear();
+                }
+                else if (c == '\r' || c == '\n')
+                {
+                    if (c == '\r' && i + 1 < content.Length && content[i + 1] == '\n')
+                        i++;
+                    row.Add(current.ToString());
+                    current.Clear();
+                    records.Add(row);
+                    row = new List<string>();
                 }
                 else
                 {
@@ -219,7 +289,13 @@ public static class CsvInterop
                 }
             }
         }
-        result.Add(current.ToString());
-        return result;
+
+        if (current.Length > 0 || row.Count > 0)
+        {
+            row.Add(current.ToString());
+            records.Add(row);
+        }
+
+        return records;
     }
 }
