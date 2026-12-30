@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version string for dry-run build (e.g. 1.0.0)"
+        required: false
+        default: "1.0.0-dev"
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $raw = "${{ inputs.version }}".Trim()
+          } else {
+            $raw = "${{ github.ref_name }}".Trim()
+          }
+          $version = $raw.TrimStart('v', 'V')
+          $numeric = ($version -split '-')[0]
+          if ($numeric -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
+            $numeric = "1.0.0"
+          }
+          Write-Host "App version: $version (numeric: $numeric)"
+          "app_version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "numeric_version=$numeric" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore IronSurface.sln
+
+      - name: Run unit tests
+        run: dotnet test tests/IronSurface.Core.Tests/IronSurface.Core.Tests.csproj -c Release --no-restore
+
+      - name: Publish self-contained win-x64 build
+        run: >
+          dotnet publish src/IronSurface.App/IronSurface.App.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:Version=${{ steps.version.outputs.app_version }}
+          -o "${{ github.workspace }}\publish\win-x64"
+
+      - name: Ensure Inno Setup is installed
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build Windows installer (.exe)
+        shell: pwsh
+        run: |
+          $isccCmd = Get-Command iscc -ErrorAction SilentlyContinue
+          $isccPath = if ($isccCmd) { $isccCmd.Source } else { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $isccPath)) {
+            throw "ISCC.exe not found after installation attempt."
+          }
+          New-Item -ItemType Directory -Force -Path "${{ github.workspace }}\artifacts" | Out-Null
+          & $isccPath `
+            "/DAppVersion=${{ steps.version.outputs.app_version }}" `
+            "/DAppNumericVersion=${{ steps.version.outputs.numeric_version }}" `
+            "/DPublishDir=${{ github.workspace }}\publish\win-x64" `
+            "/DOutputDir=${{ github.workspace }}\artifacts" `
+            "installer\IronSurface.iss"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IronSurface-${{ steps.version.outputs.app_version }}-Setup
+          path: artifacts/IronSurface-${{ steps.version.outputs.app_version }}-Setup.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/IronSurface-${{ steps.version.outputs.app_version }}-Setup.exe
